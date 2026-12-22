@@ -5,6 +5,7 @@ import { CustomerSpeechBubble } from './components/CustomerSpeechBubble';
 import { CustomerStats } from './components/CustomerStats';
 import { DaySummaryOverlay } from './components/DaySummaryOverlay';
 import { EndingOverlay } from './components/EndingOverlay';
+import { DayBannerOverlay, TutorialOverlay } from './components/GameOverlays';
 import { NutritionMeters } from './components/NutritionMeters';
 import { PantryDrawer } from './components/PantryDrawer';
 import { PantryToggleButton } from './components/PantryToggleButton';
@@ -48,6 +49,11 @@ export const App: React.FC = () => {
   const [supabaseSessionId, setSupabaseSessionId] = useState<string | null>(null);
   const [dataSourceLabel, setDataSourceLabel] = useState<'local' | 'supabase'>('local');
 
+  // Pure UI intro overlays (does not own gameplay state or progression)
+  const [introPhase, setIntroPhase] = useState<'banner' | 'tutorial' | 'none'>('none');
+  const [bannerFading, setBannerFading] = useState(false);
+  const [tutorialSeen, setTutorialSeen] = useState(false);
+
   // Post-serve customer reaction beat (thank-you message + pixel emoji + leave animation)
   const [reactionMessage, setReactionMessage] = useState<string | null>(null);
   const [reactionMood, setReactionMood] = useState<ReactionMood | null>(null);
@@ -67,7 +73,32 @@ export const App: React.FC = () => {
     [pantryIngredients]
   );
 
-  const isBusyServing = reactionMessage !== null || isActiveLeaving;
+  const isBusyServing =
+    reactionMessage !== null || isActiveLeaving || introPhase !== 'none';
+
+  // Day banner intro -> fade out -> Day 1 tutorial (if unseen) -> active play
+  const currentDay = gameState?.day ?? null;
+  useEffect(() => {
+    if (!hasStarted || introPhase !== 'banner' || currentDay === null) return undefined;
+    setBannerFading(false);
+
+    const fadeTimer = window.setTimeout(() => {
+      setBannerFading(true);
+    }, 1250);
+
+    const doneTimer = window.setTimeout(() => {
+      if (currentDay === 1 && !tutorialSeen) {
+        setIntroPhase('tutorial');
+      } else {
+        setIntroPhase('none');
+      }
+    }, 1750);
+
+    return () => {
+      window.clearTimeout(fadeTimer);
+      window.clearTimeout(doneTimer);
+    };
+  }, [currentDay, hasStarted, introPhase, tutorialSeen]);
 
   useEffect(() => {
     return () => {
@@ -130,6 +161,7 @@ export const App: React.FC = () => {
           return;
         }
         setGameState(started as GameState);
+        setIntroPhase('banner');
         setHasStarted(true);
       } finally {
         setIsLoadingTransition(false);
@@ -164,6 +196,7 @@ export const App: React.FC = () => {
         return;
       }
       setGameState(next as GameState);
+      setIntroPhase('banner');
     } finally {
       setIsLoadingTransition(false);
     }
@@ -473,6 +506,21 @@ export const App: React.FC = () => {
           onRemoveLastIngredient={handleRemoveLastIngredient}
           onClose={() => setIsPantryOpen(false)}
         />
+
+        {/* Day Intro Banner (pure presentation overlay) */}
+        {introPhase === 'banner' && (
+          <DayBannerOverlay day={gameState.day} fadingOut={bannerFading} />
+        )}
+
+        {/* Day 1 Skippable Tutorial Overlay */}
+        {introPhase === 'tutorial' && (
+          <TutorialOverlay
+            onFinish={() => {
+              setTutorialSeen(true);
+              setIntroPhase('none');
+            }}
+          />
+        )}
 
         {/* Day Summary Overlay */}
         {dailySummary && (

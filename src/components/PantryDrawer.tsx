@@ -83,12 +83,15 @@ export const PantryDrawer: React.FC<PantryDrawerProps> = ({
 
                 <div className="pantry-item-info">
                   <span className="pantry-item-name">{item.name}</span>
-                  <span className="pantry-item-serving">{item.servingLabel}</span>
-                  <div className="pantry-item-meta">
+                  <div className="pantry-item-subrow">
+                    <span className="pantry-item-serving">{item.servingLabel}</span>
                     <span className="pantry-cost">₹{item.cost}</span>
-                    <span className="pantry-macros">
-                      P:{item.protein} C:{item.carbs}
-                    </span>
+                    <span className="pantry-kcal">{item.calories} kcal</span>
+                  </div>
+                  <div className="pantry-macros-row">
+                    <span className="macro-pill macro-pill--protein">P {item.protein}g</span>
+                    <span className="macro-pill macro-pill--carbs">C {item.carbs}g</span>
+                    <span className="macro-pill macro-pill--fat">F {item.fat}g</span>
                   </div>
                 </div>
               </button>

@@ -43,11 +43,13 @@ export const CustomerStats: React.FC<CustomerStatsProps> = ({
     customer !== null && summary.servings > 0 && summary.bloat > customer.preferences.maxBloat;
 
   const repColor =
-    reputation >= 70
-      ? 'linear-gradient(180deg, #9ce866 0%, #5ea832 100%)'
-      : reputation >= 40
-        ? 'linear-gradient(180deg, #ffe073 0%, #d99b26 100%)'
-        : 'linear-gradient(180deg, #ff8573 0%, #cf3d2e 100%)';
+    reputation >= 80
+      ? 'linear-gradient(180deg, #9ad15e 0%, #5c9130 55%, #497524 100%)'
+      : reputation >= 55
+        ? 'linear-gradient(180deg, #ffe073 0%, #d99b26 55%, #b57c16 100%)'
+        : reputation >= 30
+          ? 'linear-gradient(180deg, #ffab5e 0%, #e06d1b 55%, #b84d0c 100%)'
+          : 'linear-gradient(180deg, #ff7b6b 0%, #cf3d2e 55%, #9e2318 100%)';
 
   const meters = [
     {
