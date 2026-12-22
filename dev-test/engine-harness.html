@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Engine Dev Harness — Aaj Kya Khaayein?</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 13px;
+    }
+    body {
+      margin: 0;
+      padding: 16px;
+      background: #f4f4f0;
+      color: #1a1a1a;
+    }
+    h1 { font-size: 18px; margin: 0 0 6px; }
+    h2 { font-size: 14px; margin: 0 0 8px; border-bottom: 1px solid #ccc; padding-bottom: 4px; }
+    .banner {
+      padding: 8px 12px;
+      margin-bottom: 12px;
+      border: 1px solid #999;
+      background: #fff8dc;
+    }
+    .banner.real { background: #e6f6e6; border-color: #3a7d3a; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+      gap: 12px;
+    }
+    .panel {
+      background: #fff;
+      border: 1px solid #999;
+      padding: 10px 12px;
+    }
+    .controls { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+    button {
+      font-family: inherit;
+      font-size: 12px;
+      padding: 5px 10px;
+      cursor: pointer;
+      border: 1px solid #444;
+      background: #eee;
+    }
+    button:hover { background: #ddd; }
+    button.primary { background: #222; color: #fff; }
+    button.primary:hover { background: #444; }
+    table { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 12px; }
+    th, td { border: 1px solid #ddd; padding: 4px 6px; text-align: left; }
+    th { background: #f0f0f0; }
+    pre {
+      margin: 6px 0 0;
+      padding: 8px;
+      background: #f8f8f8;
+      border: 1px solid #ddd;
+      overflow: auto;
+      max-height: 260px;
+      font-size: 11px;
+    }
+    .log-err { color: #a40000; font-weight: bold; }
+    .log-ok { color: #006400; }
+    .muted { color: #666; }
+  </style>
+</head>
+<body>
+  <h1>Aaj Kya Khaayein? — Developer Engine Harness</h1>
+  <p class="muted" style="margin:0 0 10px;">
+    Greybox dev tool for Person 1. Calls only the public engine API (no game logic duplicated). Not part of Person 2's UI.
+  </p>
+
+  <div id="data-source-banner" class="banner">Checking customer data source…</div>
+
+  <div class="panel" style="margin-bottom:12px;">
+    <h2>Controls</h2>
+    <div class="controls">
+      <button id="btn-start" class="primary">startGame()</button>
+      <button id="btn-restart">restartGame()</button>
+      <button id="btn-submit" class="primary">submitMeal()</button>
+      <button id="btn-next-customer">nextCustomer()</button>
+      <button id="btn-next-day">startNextDay()</button>
+    </div>
+    <div class="controls">
+      <button id="btn-auto-day-good">Auto-Play Day (Balanced)</button>
+      <button id="btn-auto-day-weak">Auto-Play Day (Weak: 1× Cucumber)</button>
+      <button id="btn-sim-7-days">Simulate Full 7-Day Run (Balanced)</button>
+      <button id="btn-run-guards">Run Validation / Guard Tests</button>
+    </div>
+    <div id="last-action" class="muted">Last action: (none)</div>
+  </div>
+
+  <div class="grid">
+    <div class="panel">
+      <h2>Game State &amp; Day Config</h2>
+      <div id="state-panel">Not started.</div>
+    </div>
+
+    <div class="panel">
+      <h2>Active Effective Customer</h2>
+      <div id="customer-panel">None.</div>
+    </div>
+
+    <div class="panel">
+      <h2>Meal Summary &amp; Last Result</h2>
+      <div id="summary-panel">Empty.</div>
+    </div>
+  </div>
+
+  <div class="panel" style="margin-top:12px;">
+    <h2>Pantry (click + / − or set quantity 0–5)</h2>
+    <div id="pantry-panel">Loading…</div>
+  </div>
+
+  <div class="grid" style="margin-top:12px;">
+    <div class="panel">
+      <h2>Daily Summary &amp; Day History</h2>
+      <div id="history-panel">No completed days yet.</div>
+    </div>
+
+    <div class="panel">
+      <h2>Action / Test Log</h2>
+      <pre id="log-output">(ready)</pre>
+    </div>
+  </div>
+
+  <div class="panel" style="margin-top:12px;">
+    <details>
+      <summary><strong>Raw State Snapshot (getGameState())</strong></summary>
+      <pre id="raw-state">null</pre>
+    </details>
+  </div>
+
+  <!-- Exact script load order from all/API_CONTRACT.md Section 1 -->
+  <script src="../data.js"></script>
+  <script src="../customers.js"></script>
+  <!-- Dev-only fallback data (defines window.MOCK_CUSTOMERS; never overwrites real window.CUSTOMERS) -->
+  <script src="./mock-customers.js"></script>
+  <script src="../scoring.js"></script>
+  <script src="../game.js"></script>
+  <script src="./engine-harness.js"></script>
+</body>
+</html>
