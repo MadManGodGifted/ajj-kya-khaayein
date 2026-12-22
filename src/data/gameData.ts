@@ -843,30 +843,157 @@ function scaleRange(
   return { min: newMin, max: newMax };
 }
 
+const EASTER_EGG_TEMPLATES: Array<{
+  id: string;
+  name: string;
+  archetype: string;
+  dialogues: string[];
+  specialVariant: 'anime' | 'tung_tung' | 'bananini';
+  budget: number;
+  targets: Customer['targets'];
+  preferences: Customer['preferences'];
+}> = [
+  {
+    id: 'easter-anime',
+    name: 'Kaito-kun',
+    archetype: 'Anime Protagonist ★',
+    dialogues: [
+      'Nani?! Mere macros 9000+ power level ke hone chahiye, senpai!',
+      "B-baka! Mujhe bas high-protein thali chahiye... it's not like I'm hungry!",
+      'Mera Domain Expansion: Unlimited Paneer! Jaldi serve karo!',
+    ],
+    specialVariant: 'anime',
+    budget: 115,
+    targets: {
+      calories: { min: 500, max: 720 },
+      protein: { min: 28, max: 45 },
+      carbs: { min: 35, max: 75 },
+      fat: { min: 10, max: 25 },
+    },
+    preferences: { minSatiety: 6, minSatisfaction: 7, maxBloat: 5 },
+  },
+  {
+    id: 'easter-tung-tung',
+    name: 'Tung Tung Sahur',
+    archetype: '3AM Brainrot ★',
+    dialogues: [
+      'TUNG TUNG TUNG SAHUR! Subah ke 3 baje bhi full energy chahiye bhai!',
+      'TUNG TUNG TUNG! Agar khana late hua toh dhol baja dunga!',
+    ],
+    specialVariant: 'tung_tung',
+    budget: 95,
+    targets: {
+      calories: { min: 520, max: 780 },
+      protein: { min: 18, max: 36 },
+      carbs: { min: 50, max: 95 },
+      fat: { min: 12, max: 28 },
+    },
+    preferences: { minSatiety: 7, minSatisfaction: 6, maxBloat: 6 },
+  },
+  {
+    id: 'easter-bananini',
+    name: 'Chimpanzini',
+    archetype: 'Bananini ★',
+    dialogues: [
+      'CHIMPANZINI BANANINI! Banana aur curd do warna tung tung!',
+      'OOOH BANANINI! Potassium aur tasty khana chahiye bhaiya!',
+    ],
+    specialVariant: 'bananini',
+    budget: 90,
+    targets: {
+      calories: { min: 420, max: 680 },
+      protein: { min: 14, max: 30 },
+      carbs: { min: 45, max: 90 },
+      fat: { min: 8, max: 22 },
+    },
+    preferences: { minSatiety: 6, minSatisfaction: 8, maxBloat: 5 },
+  },
+];
+
 /**
- * Generates progressively more demanding customer orders for Day 2+.
+ * Generates progressively more demanding customer orders for each day,
+ * keeps budget dialogues in sync with actual scaled budgets, and occasionally
+ * spawns rare Anime or Brainrot Easter egg characters.
  */
 export function generateCustomersForDay(day: number): Customer[] {
-  if (day <= 1) {
-    return INITIAL_CUSTOMERS;
-  }
+  const budgetMult = day <= 1 ? 1 : Math.max(0.62, 1 - (day - 1) * 0.06);
+  const prefShift = day <= 1 ? 0 : Math.min(2, Math.floor((day - 1) * 0.6));
 
-  const budgetMult = Math.max(0.62, 1 - (day - 1) * 0.06);
-  const prefShift = Math.min(2, Math.floor((day - 1) * 0.6));
+  const eggChance = day <= 1 ? 0.14 : 0.22;
+  const maxEggs = day <= 1 ? 1 : 2;
+  let spawnedEggs = 0;
+  const usedEggIds = new Set<string>();
 
-  return INITIAL_CUSTOMERS.map((c) => ({
-    ...c,
-    budget: Math.max(25, Math.round(c.budget * budgetMult)),
-    targets: {
-      calories: scaleRange(c.targets.calories, day, 15),
-      protein: scaleRange(c.targets.protein, day, 2),
-      carbs: scaleRange(c.targets.carbs, day, 0),
-      fat: scaleRange(c.targets.fat, day, 0),
-    },
-    preferences: {
-      minSatiety: Math.min(9, c.preferences.minSatiety + prefShift),
-      minSatisfaction: Math.min(9, c.preferences.minSatisfaction + prefShift),
-      maxBloat: Math.max(3, c.preferences.maxBloat - Math.floor(prefShift / 2)),
-    },
-  }));
+  return INITIAL_CUSTOMERS.map((c, idx) => {
+    // Keep Day 1 slot 0 (Aarav) classic so the tutorial matches the first customer
+    const canSpawnEgg =
+      !(day === 1 && idx === 0) &&
+      spawnedEggs < maxEggs &&
+      Math.random() < eggChance;
+
+    if (canSpawnEgg) {
+      const availableEggs = EASTER_EGG_TEMPLATES.filter((e) => !usedEggIds.has(e.id));
+      const egg = availableEggs[Math.floor(Math.random() * availableEggs.length)];
+      if (egg) {
+        spawnedEggs += 1;
+        usedEggIds.add(egg.id);
+        const scaledEggBudget = Math.max(30, Math.round(egg.budget * budgetMult));
+        const dialogue =
+          egg.dialogues[Math.floor(Math.random() * egg.dialogues.length)];
+
+        return {
+          id: `${egg.id}-d${day}-${idx}`,
+          name: egg.name,
+          archetype: egg.archetype,
+          dialogue,
+          budget: scaledEggBudget,
+          targets:
+            day <= 1
+              ? egg.targets
+              : {
+                  calories: scaleRange(egg.targets.calories, day, 15),
+                  protein: scaleRange(egg.targets.protein, day, 2),
+                  carbs: scaleRange(egg.targets.carbs, day, 0),
+                  fat: scaleRange(egg.targets.fat, day, 0),
+                },
+          preferences: {
+            minSatiety: Math.min(9, egg.preferences.minSatiety + prefShift),
+            minSatisfaction: Math.min(9, egg.preferences.minSatisfaction + prefShift),
+            maxBloat: Math.max(3, egg.preferences.maxBloat - Math.floor(prefShift / 2)),
+          },
+          appearance: {
+            ...c.appearance,
+            specialVariant: egg.specialVariant,
+          },
+        };
+      }
+    }
+
+    if (day <= 1) {
+      return c;
+    }
+
+    const scaledBudget = Math.max(25, Math.round(c.budget * budgetMult));
+    const syncedDialogue =
+      c.id === 'broke-student'
+        ? `Sirf ₹${scaledBudget} hai bhaiya... pet bhar jaaye bas!`
+        : c.dialogue;
+
+    return {
+      ...c,
+      budget: scaledBudget,
+      dialogue: syncedDialogue,
+      targets: {
+        calories: scaleRange(c.targets.calories, day, 15),
+        protein: scaleRange(c.targets.protein, day, 2),
+        carbs: scaleRange(c.targets.carbs, day, 0),
+        fat: scaleRange(c.targets.fat, day, 0),
+      },
+      preferences: {
+        minSatiety: Math.min(9, c.preferences.minSatiety + prefShift),
+        minSatisfaction: Math.min(9, c.preferences.minSatisfaction + prefShift),
+        maxBloat: Math.max(3, c.preferences.maxBloat - Math.floor(prefShift / 2)),
+      },
+    };
+  });
 }

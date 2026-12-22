@@ -39,7 +39,7 @@ export const App: React.FC = () => {
   const [bannerFading, setBannerFading] = useState(false);
   const [tutorialSeen, setTutorialSeen] = useState(false);
 
-  const [queue, setQueue] = useState<Customer[]>(INITIAL_CUSTOMERS);
+  const [queue, setQueue] = useState<Customer[]>(() => generateCustomersForDay(1));
   const [servedCount, setServedCount] = useState(0);
   const [totalCustomersServed, setTotalCustomersServed] = useState(0);
   const [dayScores, setDayScores] = useState<number[]>([]);
@@ -323,7 +323,7 @@ export const App: React.FC = () => {
     timersRef.current.forEach((id) => window.clearTimeout(id));
     timersRef.current = [];
     setDay(1);
-    setQueue(INITIAL_CUSTOMERS);
+    setQueue(generateCustomersForDay(1));
     setServedCount(0);
     setTotalCustomersServed(0);
     setDayScores([]);

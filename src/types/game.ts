@@ -25,6 +25,7 @@ export interface CustomerAppearance {
   shirtShade: string;
   hairStyle: 'messy' | 'shoulder' | 'spiky' | 'glasses' | 'short';
   hasGlasses?: boolean;
+  specialVariant?: 'anime' | 'tung_tung' | 'bananini';
 }
 
 /**
