@@ -3,11 +3,13 @@ import { UI_ASSETS } from '../data/gameData';
 import type { Customer, MealSummary } from '../types/game';
 
 interface CustomerStatsProps {
-  customer: Customer;
+  customer: Customer | null;
   summary: MealSummary;
+  reputation: number;
+  reputationDelta: number | null;
+  isBusyServing: boolean;
   onServe: () => void;
   onClearThali: () => void;
-  serveFeedback: string | null;
 }
 
 /**
@@ -15,19 +17,30 @@ interface CustomerStatsProps {
  *   1. Satiety (green stomach capsule)
  *   2. Cost / Budget (gold ₹ capsule)
  *   3. Satisfaction (coral smiley capsule)
- * Plus the ornate gold plaque below showing live meal status / Serve action.
+ * Plus the ornate gold heart frame now serving as the live REPUTATION BAR (starts at 100%)
+ * with dynamic Serve / Clear controls neatly below it.
  */
 export const CustomerStats: React.FC<CustomerStatsProps> = ({
   customer,
   summary,
+  reputation,
+  reputationDelta,
+  isBusyServing,
   onServe,
   onClearThali,
-  serveFeedback,
 }) => {
+  const budgetMax = customer?.budget ?? 100;
   const satietyPct = Math.min(100, Math.round((summary.satiety / 10) * 100));
-  const budgetPct = Math.min(100, Math.round((summary.cost / Math.max(1, customer.budget)) * 100));
+  const budgetPct = Math.min(100, Math.round((summary.cost / Math.max(1, budgetMax)) * 100));
   const satisfactionPct = Math.min(100, Math.round((summary.satisfaction / 10) * 100));
-  const isOverBudget = summary.cost > customer.budget;
+  const isOverBudget = customer !== null && summary.cost > customer.budget;
+
+  const repColor =
+    reputation >= 70
+      ? 'linear-gradient(180deg, #9ce866 0%, #5ea832 100%)'
+      : reputation >= 40
+        ? 'linear-gradient(180deg, #ffe073 0%, #d99b26 100%)'
+        : 'linear-gradient(180deg, #ff8573 0%, #cf3d2e 100%)';
 
   const meters = [
     {
@@ -47,7 +60,7 @@ export const CustomerStats: React.FC<CustomerStatsProps> = ({
       pct: budgetPct,
       fillColor: isOverBudget ? '#d9483b' : '#e0ab36',
       highlightColor: isOverBudget ? '#ff7d6e' : '#ffe073',
-      valueText: `₹${summary.cost}/${customer.budget}`,
+      valueText: `₹${summary.cost}/${budgetMax}`,
       warn: isOverBudget,
     },
     {
@@ -63,7 +76,7 @@ export const CustomerStats: React.FC<CustomerStatsProps> = ({
   ];
 
   return (
-    <aside className="customer-stats" aria-label="Customer indicators">
+    <aside className="customer-stats" aria-label="Customer indicators and reputation">
       <div className="vertical-meters-row">
         {meters.map((m) => (
           <div
@@ -71,7 +84,6 @@ export const CustomerStats: React.FC<CustomerStatsProps> = ({
             className={`v-meter ${m.warn ? 'v-meter--warn' : ''}`}
             title={`${m.label}: ${m.valueText}`}
           >
-            {/* Dynamic bottom-up fill inside the exact dark trough of the sprite */}
             <div className="v-meter-track">
               <div
                 className="v-meter-fill"
@@ -81,7 +93,6 @@ export const CustomerStats: React.FC<CustomerStatsProps> = ({
                 }}
               />
             </div>
-            {/* Authentic sliced pixel-art frame layered on top */}
             <img
               src={m.frame}
               alt={m.label}
@@ -97,49 +108,68 @@ export const CustomerStats: React.FC<CustomerStatsProps> = ({
         ))}
       </div>
 
-      {/* Ornate gold plaque below the vertical meters */}
-      <div className="ornate-plaque-wrap">
+      {/* Ornate gold heart frame = Live Reputation Bar (starts at 100%) */}
+      <div className="ornate-plaque-wrap" title={`Canteen Reputation: ${reputation}%`}>
         <img
           src={UI_ASSETS.ornateFrame}
-          alt=""
+          alt="Reputation bar frame"
           className="ornate-plaque-img"
           draggable={false}
         />
-        <div className="ornate-plaque-slot">
-          {serveFeedback ? (
-            <span className="ornate-plaque-text ornate-plaque-text--feedback">
-              {serveFeedback}
-            </span>
-          ) : summary.servings === 0 ? (
-            <span className="ornate-plaque-text">
-              ₹{customer.budget} MAX
-            </span>
-          ) : isOverBudget ? (
-            <span className="ornate-plaque-text ornate-plaque-text--warn">
-              OVER ₹{summary.cost - customer.budget}
-            </span>
-          ) : (
-            <button
-              type="button"
-              className="ornate-serve-btn"
-              onClick={onServe}
-              title="Serve this thali to the current customer"
-            >
-              SERVE ₹{summary.cost}
-            </button>
-          )}
+        <div className="rep-bar-track">
+          <div
+            className="rep-bar-fill"
+            style={{
+              width: `${Math.max(0, Math.min(100, reputation))}%`,
+              background: repColor,
+            }}
+          />
+          <span className="rep-bar-text">REP {reputation}%</span>
         </div>
-        {summary.servings > 0 && (
+
+        {/* Floating reputation delta badge (+4 / -8 / -15) */}
+        {reputationDelta !== null && (
+          <span
+            className={`rep-delta-pop ${
+              reputationDelta > 0
+                ? 'rep-delta-pop--up'
+                : reputationDelta < 0
+                  ? 'rep-delta-pop--down'
+                  : 'rep-delta-pop--flat'
+            }`}
+          >
+            {reputationDelta > 0 ? `+${reputationDelta}%` : `${reputationDelta}%`}
+          </span>
+        )}
+      </div>
+
+      {/* Serve / Clear controls neatly below the reputation bar */}
+      {customer && summary.servings > 0 && (
+        <div className="serve-controls-row">
+          <button
+            type="button"
+            className={`serve-action-btn ${isOverBudget ? 'serve-action-btn--warn' : ''}`}
+            onClick={onServe}
+            disabled={isOverBudget || isBusyServing}
+            title={
+              isOverBudget
+                ? `Over budget by ₹${summary.cost - customer.budget}`
+                : 'Serve this thali to the customer'
+            }
+          >
+            {isOverBudget ? `OVER ₹${summary.cost - customer.budget}` : `SERVE ₹${summary.cost}`}
+          </button>
           <button
             type="button"
             className="clear-thali-mini-btn"
             onClick={onClearThali}
+            disabled={isBusyServing}
             title="Clear all items from the thali"
           >
             Clear
           </button>
-        )}
-      </div>
+        </div>
+      )}
     </aside>
   );
 };

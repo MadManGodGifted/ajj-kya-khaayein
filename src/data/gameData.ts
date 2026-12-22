@@ -338,18 +338,89 @@ export const QUEUE_SLOTS: QueueSlotConfig[] = [
  */
 export const THALI_DROP_SLOTS: Array<{ xPct: number; yPct: number }> = [
   { xPct: 50, yPct: 43 },
-  { xPct: 30, yPct: 42 },
-  { xPct: 70, yPct: 42 },
-  { xPct: 40, yPct: 54 },
-  { xPct: 60, yPct: 54 },
-  { xPct: 39, yPct: 31 },
-  { xPct: 61, yPct: 31 },
-  { xPct: 24, yPct: 49 },
-  { xPct: 76, yPct: 49 },
+  { xPct: 29, yPct: 41 },
+  { xPct: 71, yPct: 41 },
+  { xPct: 38, yPct: 54 },
+  { xPct: 62, yPct: 54 },
+  { xPct: 38, yPct: 30 },
+  { xPct: 62, yPct: 30 },
+  { xPct: 23, yPct: 48 },
+  { xPct: 77, yPct: 48 },
   { xPct: 50, yPct: 58 },
   { xPct: 50, yPct: 27 },
   { xPct: 30, yPct: 33 },
 ];
+
+export interface ServingReaction {
+  score: number;
+  mood: 'love' | 'happy' | 'meh' | 'bad';
+  message: string;
+  reputationDelta: number;
+}
+
+/**
+ * Evaluates a served meal against the customer's targets, budget, satiety, satisfaction, and bloat.
+ * Returns a score (0-100), pixel emoji mood, thank-you/reaction message, and reputation delta.
+ */
+export function evaluateServing(summary: MealSummary, customer: Customer): ServingReaction {
+  const rangeScore = (val: number, min: number, max: number, tol: number) => {
+    if (val >= min && val <= max) return 1;
+    const dist = val < min ? min - val : val - max;
+    return Math.max(0, 1 - dist / tol);
+  };
+
+  const nutritionScore =
+    (rangeScore(summary.calories, customer.targets.calories.min, customer.targets.calories.max, 180) +
+      rangeScore(summary.protein, customer.targets.protein.min, customer.targets.protein.max, 18) +
+      rangeScore(summary.carbs, customer.targets.carbs.min, customer.targets.carbs.max, 35) +
+      rangeScore(summary.fat, customer.targets.fat.min, customer.targets.fat.max, 18)) *
+    (35 / 4);
+
+  const remainingRatio = Math.max(0, Math.min(1, (customer.budget - summary.cost) / Math.max(1, customer.budget)));
+  const budgetScore = summary.cost <= customer.budget ? 25 * (0.6 + 0.4 * remainingRatio) : 0;
+  const satietyScore = 15 * Math.max(0, Math.min(1, summary.satiety / 10));
+  const satisfactionScore = 15 * Math.max(0, Math.min(1, summary.satisfaction / 10));
+  const bloatScore =
+    10 *
+    (customer.preferences.maxBloat >= 10
+      ? 1
+      : Math.max(0, Math.min(1, (10 - summary.bloat) / (10 - customer.preferences.maxBloat))));
+
+  const score = Math.round(
+    Math.max(0, Math.min(100, nutritionScore + budgetScore + satietyScore + satisfactionScore + bloatScore))
+  );
+
+  if (score >= 80) {
+    return {
+      score,
+      mood: 'love',
+      message: 'Thanks bhai! Ekdum mast khana tha! ❤',
+      reputationDelta: 4,
+    };
+  }
+  if (score >= 60) {
+    return {
+      score,
+      mood: 'happy',
+      message: 'Thanks! Sahi tha, maza aa gaya!',
+      reputationDelta: 0,
+    };
+  }
+  if (score >= 40) {
+    return {
+      score,
+      mood: 'meh',
+      message: 'Thanks... theek hi tha bhai.',
+      reputationDelta: -8,
+    };
+  }
+  return {
+    score,
+    mood: 'bad',
+    message: 'Arre bhai, yeh kya bana diya?!',
+    reputationDelta: -15,
+  };
+}
 
 export function calculateMealSummary(
   placedItems: PlacedFoodItem[],
