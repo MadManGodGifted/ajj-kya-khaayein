@@ -1916,6 +1916,35 @@ img {
     0 3px 0 rgba(0, 0, 0, 0.45);
 }
 
+.game-sound-btn {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  z-index: 80;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  font-family: var(--font-pixel);
+  font-size: clamp(8px, 0.9vw, 10px);
+  color: #fff6e6;
+  background: rgba(45, 20, 9, 0.92);
+  border: 3px solid var(--outline-dark);
+  box-shadow:
+    inset 0 2px 0 #7a4122,
+    0 3px 0 rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+}
+
+.game-sound-btn:hover {
+  background: #5c2b14;
+}
+
+.game-sound-btn--muted {
+  color: #d1b184;
+  opacity: 0.85;
+}
+
 .day-banner-overlay {
   position: absolute;
   inset: 0;

@@ -706,56 +706,81 @@ export function evaluateServing(summary: MealSummary, customer: Customer): Servi
     return Math.max(0, 1 - dist / tol);
   };
 
+  // Nutrition (45 pts): tighter tolerances so off-target meals lose real points
   const nutritionScore =
-    (rangeScore(summary.calories, customer.targets.calories.min, customer.targets.calories.max, 180) +
-      rangeScore(summary.protein, customer.targets.protein.min, customer.targets.protein.max, 18) +
-      rangeScore(summary.carbs, customer.targets.carbs.min, customer.targets.carbs.max, 35) +
-      rangeScore(summary.fat, customer.targets.fat.min, customer.targets.fat.max, 18)) *
-    (35 / 4);
+    (rangeScore(summary.calories, customer.targets.calories.min, customer.targets.calories.max, 110) +
+      rangeScore(summary.protein, customer.targets.protein.min, customer.targets.protein.max, 10) +
+      rangeScore(summary.carbs, customer.targets.carbs.min, customer.targets.carbs.max, 22) +
+      rangeScore(summary.fat, customer.targets.fat.min, customer.targets.fat.max, 10)) *
+    (45 / 4);
 
-  const remainingRatio = Math.max(0, Math.min(1, (customer.budget - summary.cost) / Math.max(1, customer.budget)));
-  const budgetScore = summary.cost <= customer.budget ? 25 * (0.6 + 0.4 * remainingRatio) : 0;
-  const satietyScore = 15 * Math.max(0, Math.min(1, summary.satiety / 10));
-  const satisfactionScore = 15 * Math.max(0, Math.min(1, summary.satisfaction / 10));
-  const bloatScore =
-    10 *
-    (customer.preferences.maxBloat >= 10
+  // Budget (18 pts): staying within budget helps, but won't rescue a bad meal
+  const remainingRatio = Math.max(
+    0,
+    Math.min(1, (customer.budget - summary.cost) / Math.max(1, customer.budget))
+  );
+  const budgetScore = summary.cost <= customer.budget ? 18 * (0.55 + 0.45 * remainingRatio) : 0;
+
+  // Satiety & Satisfaction compared directly against customer's minimum expectations (14 + 13 pts)
+  const satietyRatio =
+    customer.preferences.minSatiety <= 0
       ? 1
-      : Math.max(0, Math.min(1, (10 - summary.bloat) / (10 - customer.preferences.maxBloat))));
+      : Math.min(1, summary.satiety / customer.preferences.minSatiety);
+  const satietyScore = 14 * Math.pow(Math.max(0, satietyRatio), 1.35);
+
+  const satisfactionRatio =
+    customer.preferences.minSatisfaction <= 0
+      ? 1
+      : Math.min(1, summary.satisfaction / customer.preferences.minSatisfaction);
+  const satisfactionScore = 13 * Math.pow(Math.max(0, satisfactionRatio), 1.35);
+
+  // Bloat penalty (10 pts): full points at or below maxBloat, drops sharply above
+  const bloatScore =
+    summary.bloat <= customer.preferences.maxBloat
+      ? 10
+      : Math.max(0, 10 * (1 - (summary.bloat - customer.preferences.maxBloat) / 3.5));
 
   const score = Math.round(
     Math.max(0, Math.min(100, nutritionScore + budgetScore + satietyScore + satisfactionScore + bloatScore))
   );
 
-  if (score >= 80) {
+  if (score >= 82) {
     return {
       score,
       mood: 'love',
       message: 'Thanks bhai! Ekdum mast khana tha! ❤',
-      reputationDelta: 4,
+      reputationDelta: 5,
     };
   }
-  if (score >= 60) {
+  if (score >= 68) {
     return {
       score,
       mood: 'happy',
       message: 'Thanks! Sahi tha, maza aa gaya!',
-      reputationDelta: 0,
+      reputationDelta: 1,
     };
   }
-  if (score >= 40) {
+  if (score >= 52) {
     return {
       score,
       mood: 'meh',
-      message: 'Thanks... theek hi tha bhai.',
+      message: 'Hmm... expectations se thoda kam tha bhai.',
       reputationDelta: -8,
+    };
+  }
+  if (score >= 35) {
+    return {
+      score,
+      mood: 'bad',
+      message: 'Arre yaar, yeh mere order jaisa bilkul nahi hai!',
+      reputationDelta: -16,
     };
   }
   return {
     score,
     mood: 'bad',
     message: 'Arre bhai, yeh kya bana diya?!',
-    reputationDelta: -15,
+    reputationDelta: -24,
   };
 }
 

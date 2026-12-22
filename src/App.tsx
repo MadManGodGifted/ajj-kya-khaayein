@@ -32,6 +32,8 @@ type DayPhase = 'banner' | 'tutorial' | 'playing' | 'dayOver' | 'gameOver';
 
 export const App: React.FC = () => {
   const [hasStarted, setHasStarted] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [autoplayBlocked, setAutoplayBlocked] = useState(false);
   const [day, setDay] = useState(1);
   const [dayPhase, setDayPhase] = useState<DayPhase>('banner');
   const [bannerFading, setBannerFading] = useState(false);
@@ -61,6 +63,92 @@ export const App: React.FC = () => {
   const slotCounterRef = useRef(0);
   const zCounterRef = useRef(1);
   const timersRef = useRef<number[]>([]);
+  const bgmRef = useRef<HTMLAudioElement | null>(null);
+  const mutedRef = useRef(false);
+  const autoplayBlockedRef = useRef(false);
+  const bgmStartedRef = useRef(false);
+
+  useEffect(() => {
+    mutedRef.current = muted;
+  }, [muted]);
+
+  const startBgm = useCallback(() => {
+    const bgmEl = bgmRef.current;
+    if (!bgmEl || mutedRef.current) return;
+
+    bgmEl.muted = false;
+    bgmEl.volume = 0.36;
+    const playPromise = bgmEl.play();
+    if (playPromise && typeof playPromise.then === 'function') {
+      playPromise
+        .then(() => {
+          bgmStartedRef.current = true;
+          autoplayBlockedRef.current = false;
+          setAutoplayBlocked(false);
+        })
+        .catch(() => {
+          autoplayBlockedRef.current = true;
+          setAutoplayBlocked(true);
+          bgmEl.muted = true;
+          bgmEl.play().catch(() => {});
+        });
+    } else {
+      bgmStartedRef.current = true;
+      autoplayBlockedRef.current = false;
+      setAutoplayBlocked(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    startBgm();
+
+    const unlock = () => {
+      if (autoplayBlockedRef.current || !bgmStartedRef.current) {
+        autoplayBlockedRef.current = false;
+        setAutoplayBlocked(false);
+        const bgmEl = bgmRef.current;
+        if (bgmEl && !mutedRef.current) {
+          bgmEl.muted = false;
+          bgmEl.volume = 0.36;
+          bgmEl
+            .play()
+            .then(() => {
+              bgmStartedRef.current = true;
+            })
+            .catch(() => {});
+        }
+      }
+      window.removeEventListener('pointerdown', unlock, true);
+      window.removeEventListener('click', unlock, true);
+      window.removeEventListener('keydown', unlock, true);
+    };
+
+    window.addEventListener('pointerdown', unlock, { capture: true, passive: true });
+    window.addEventListener('click', unlock, { capture: true, passive: true });
+    window.addEventListener('keydown', unlock, { capture: true, passive: true });
+
+    return () => {
+      window.removeEventListener('pointerdown', unlock, true);
+      window.removeEventListener('click', unlock, true);
+      window.removeEventListener('keydown', unlock, true);
+    };
+  }, [startBgm]);
+
+  const handleToggleSound = useCallback(() => {
+    if (autoplayBlockedRef.current && !mutedRef.current) {
+      startBgm();
+      return;
+    }
+    const nextMuted = !mutedRef.current;
+    setMuted(nextMuted);
+    const bgmEl = bgmRef.current;
+    if (bgmEl) {
+      bgmEl.muted = nextMuted;
+      if (!nextMuted && !bgmStartedRef.current) {
+        startBgm();
+      }
+    }
+  }, [startBgm]);
 
   const isBusyServing =
     reactionMessage !== null || isActiveLeaving || dayPhase !== 'playing';
@@ -252,13 +340,19 @@ export const App: React.FC = () => {
     setDayPhase('banner');
   }, []);
 
-  if (!hasStarted) {
-    return <StartMenu onStart={() => setHasStarted(true)} />;
-  }
-
   return (
-    <main className="game-viewport">
-      <div className="game-stage">
+    <>
+      <audio ref={bgmRef} src="/assets/bgm.mp3" loop preload="auto" />
+      {!hasStarted ? (
+        <StartMenu
+          onStart={() => setHasStarted(true)}
+          muted={muted}
+          autoplayBlocked={autoplayBlocked}
+          onToggleSound={handleToggleSound}
+        />
+      ) : (
+        <main className="game-viewport">
+          <div className="game-stage">
         {/* Layer 1: Warm pixel-art canteen environment & hanging flickering lamps */}
         <RestaurantBackground />
 
@@ -359,10 +453,20 @@ export const App: React.FC = () => {
           onClose={() => setIsPantryOpen(false)}
         />
 
-        {/* Day Badge HUD */}
+        {/* Day Badge HUD & Music Toggle */}
         <div className="day-hud-pill" aria-label={`Day ${day}`}>
           DAY {day}
         </div>
+        <button
+          type="button"
+          className={`game-sound-btn ${muted ? 'game-sound-btn--muted' : ''}`}
+          onClick={handleToggleSound}
+          aria-label="Toggle music"
+          aria-pressed={muted}
+        >
+          <span aria-hidden="true">&#9835;</span>
+          <span>{muted ? 'MUTED' : 'BGM ON'}</span>
+        </button>
 
         {/* Day Intro Banner */}
         {dayPhase === 'banner' && (
@@ -402,6 +506,8 @@ export const App: React.FC = () => {
         )}
       </div>
     </main>
+      )}
+    </>
   );
 };
 

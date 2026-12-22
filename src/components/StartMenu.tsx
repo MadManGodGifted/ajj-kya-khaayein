@@ -2,6 +2,9 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 interface StartMenuProps {
   onStart: () => void;
+  muted: boolean;
+  autoplayBlocked: boolean;
+  onToggleSound: () => void;
 }
 
 type MenuPhase = 'black' | 'drop' | 'reveal';
@@ -84,18 +87,18 @@ function randRange(min: number, max: number): number {
   return min + Math.random() * (max - min);
 }
 
-export const StartMenu: React.FC<StartMenuProps> = ({ onStart }) => {
+export const StartMenu: React.FC<StartMenuProps> = ({
+  onStart,
+  muted,
+  autoplayBlocked,
+  onToggleSound,
+}) => {
   const [phase, setPhase] = useState<MenuPhase>('black');
-  const [muted, setMuted] = useState(false);
-  const [autoplayBlocked, setAutoplayBlocked] = useState(false);
 
   const dhabaCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const foodCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const bgmRef = useRef<HTMLAudioElement | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
-  const mutedRef = useRef(false);
-  const autoplayBlockedRef = useRef(false);
-  const bgmStartedRef = useRef(false);
+  const mutedRef = useRef(muted);
 
   useEffect(() => {
     mutedRef.current = muted;
@@ -213,70 +216,6 @@ export const StartMenu: React.FC<StartMenuProps> = ({ onStart }) => {
     noise.start(now);
     noise.stop(now + 0.11);
   }, [ensureAudioContext]);
-
-  const startBgm = useCallback(() => {
-    const bgmEl = bgmRef.current;
-    if (!bgmEl || mutedRef.current) return;
-
-    bgmEl.muted = false;
-    bgmEl.volume = 0.42;
-    const playPromise = bgmEl.play();
-    if (playPromise && typeof playPromise.then === 'function') {
-      playPromise
-        .then(() => {
-          bgmStartedRef.current = true;
-          autoplayBlockedRef.current = false;
-          setAutoplayBlocked(false);
-        })
-        .catch(() => {
-          autoplayBlockedRef.current = true;
-          setAutoplayBlocked(true);
-          bgmEl.muted = true;
-          bgmEl.play().catch(() => {});
-        });
-    } else {
-      bgmStartedRef.current = true;
-      autoplayBlockedRef.current = false;
-      setAutoplayBlocked(false);
-    }
-  }, []);
-
-  // Immediate BGM start + first-gesture unlock
-  useEffect(() => {
-    startBgm();
-
-    const unlock = () => {
-      ensureAudioContext();
-      if (autoplayBlockedRef.current || !bgmStartedRef.current) {
-        autoplayBlockedRef.current = false;
-        setAutoplayBlocked(false);
-        const bgmEl = bgmRef.current;
-        if (bgmEl && !mutedRef.current) {
-          bgmEl.muted = false;
-          bgmEl.volume = 0.42;
-          bgmEl
-            .play()
-            .then(() => {
-              bgmStartedRef.current = true;
-            })
-            .catch(() => {});
-        }
-      }
-      window.removeEventListener('pointerdown', unlock, true);
-      window.removeEventListener('click', unlock, true);
-      window.removeEventListener('keydown', unlock, true);
-    };
-
-    window.addEventListener('pointerdown', unlock, { capture: true, passive: true });
-    window.addEventListener('click', unlock, { capture: true, passive: true });
-    window.addEventListener('keydown', unlock, { capture: true, passive: true });
-
-    return () => {
-      window.removeEventListener('pointerdown', unlock, true);
-      window.removeEventListener('click', unlock, true);
-      window.removeEventListener('keydown', unlock, true);
-    };
-  }, [ensureAudioContext, startBgm]);
 
   // 3-phase cinematic opening sequence
   useEffect(() => {
@@ -755,23 +694,6 @@ export const StartMenu: React.FC<StartMenuProps> = ({ onStart }) => {
     };
   }, [phase, playFoodDisintegrate]);
 
-  const handleToggleSound = () => {
-    ensureAudioContext();
-    if (autoplayBlocked && !muted) {
-      startBgm();
-      return;
-    }
-    const nextMuted = !muted;
-    setMuted(nextMuted);
-    const bgmEl = bgmRef.current;
-    if (bgmEl) {
-      bgmEl.muted = nextMuted;
-      if (!nextMuted && !bgmStartedRef.current) {
-        startBgm();
-      }
-    }
-  };
-
   return (
     <section
       className={`start-menu start-menu--phase-${phase}`}
@@ -857,7 +779,10 @@ export const StartMenu: React.FC<StartMenuProps> = ({ onStart }) => {
         className={`sound-toggle-btn${muted ? ' is-muted' : ''}`}
         aria-label="Toggle sound"
         aria-pressed={muted}
-        onClick={handleToggleSound}
+        onClick={() => {
+          ensureAudioContext();
+          onToggleSound();
+        }}
       >
         <span aria-hidden="true">&#9835;</span>
         <span>{muted ? 'MUTED' : 'SFX ON'}</span>
@@ -866,8 +791,6 @@ export const StartMenu: React.FC<StartMenuProps> = ({ onStart }) => {
       {autoplayBlocked && !muted && (
         <div className="audio-unlock-hint">&#9835; CLICK ANYWHERE TO ENABLE MUSIC</div>
       )}
-
-      <audio ref={bgmRef} src="/assets/bgm.mp3" loop preload="auto" />
 
       <div className="menu-centerpiece">
         <div className="title-signboard">
