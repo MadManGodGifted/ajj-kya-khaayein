@@ -1,7 +1,10 @@
-"use strict";
+import { createRequire } from "module";
 
+const require = createRequire(import.meta.url);
 const path = require("path");
 const assert = require("assert");
+const { fileURLToPath } = require("url");
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 // Load in the exact MVP script order defined in API_CONTRACT.md
 require(path.resolve(__dirname, "data.js"));

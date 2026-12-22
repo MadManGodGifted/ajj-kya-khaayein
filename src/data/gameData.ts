@@ -1,9 +1,19 @@
-import type { Customer, Ingredient, MealSummary, PlacedFoodItem, QueueSlotConfig } from '../types/game';
+import { engine, getEngineConfig } from '../engine/engineBridge';
+import type { Ingredient, QueueSlotConfig } from '../types/game';
 
-export const GAME_CONFIG = {
+/**
+ * UI-only layout & asset configuration.
+ * All game rules, balancing constants, ingredients, scoring, and day difficulty
+ * come directly from Person 1's canonical engine (`data.js`, `scoring.js`, `game.js`)
+ * and Person 3's customer data (`customers.js`).
+ */
+export const UI_CONFIG = {
   maxItemsOnThali: 12,
-  maxQuantityPerIngredient: 5,
 };
+
+export function getMaxQuantityPerIngredient(): number {
+  return getEngineConfig().maxQuantityPerIngredient;
+}
 
 /**
  * Asset paths — swap these with final spritesheets anytime without changing components.
@@ -13,6 +23,7 @@ export const UI_ASSETS = {
   barCarbs: '/assets/ui/bar-carbs.png',
   barProtein: '/assets/ui/bar-protein.png',
   barCalories: '/assets/ui/bar-calories.png',
+  barFat: '/assets/ui/bar-fat.png',
   meterSatiety: '/assets/ui/meter-satiety.png',
   meterBudget: '/assets/ui/meter-budget.png',
   meterSatisfaction: '/assets/ui/meter-satisfaction.png',
@@ -22,303 +33,30 @@ export const UI_ASSETS = {
   iconStar: '/assets/ui/icon-star.png',
 };
 
-/**
- * Matches the 12 ingredients defined in `data.js` (`PANTRY_INGREDIENTS`).
- */
-export const PANTRY_INGREDIENTS: Ingredient[] = [
-  {
-    id: 'cucumber',
-    name: 'Cucumber',
-    servingLabel: '1 bowl',
-    calories: 25,
-    protein: 1,
-    carbs: 5,
-    fat: 0.2,
-    cost: 10,
-    satiety: 4,
-    satisfaction: 4,
-    bloat: 1,
-    spriteUrl: '/assets/food/cucumber.png',
-  },
-  {
-    id: 'paneer',
-    name: 'Paneer',
-    servingLabel: '100g',
-    calories: 265,
-    protein: 18,
-    carbs: 4,
-    fat: 20,
-    cost: 40,
-    satiety: 6,
-    satisfaction: 9,
-    bloat: 5,
-    spriteUrl: '/assets/food/paneer.png',
-  },
-  {
-    id: 'eggs',
-    name: 'Eggs',
-    servingLabel: '2 eggs',
-    calories: 155,
-    protein: 13,
-    carbs: 1,
-    fat: 11,
-    cost: 18,
-    satiety: 7,
-    satisfaction: 7,
-    bloat: 2,
-    spriteUrl: '/assets/food/eggs.png',
-  },
-  {
-    id: 'rice',
-    name: 'Cooked Rice',
-    servingLabel: '1 bowl',
-    calories: 205,
-    protein: 4,
-    carbs: 45,
-    fat: 0.5,
-    cost: 15,
-    satiety: 7,
-    satisfaction: 7,
-    bloat: 5,
-    spriteUrl: '/assets/food/rice.png',
-  },
-  {
-    id: 'dal',
-    name: 'Dal',
-    servingLabel: '1 bowl',
-    calories: 180,
-    protein: 10,
-    carbs: 28,
-    fat: 3,
-    cost: 15,
-    satiety: 8,
-    satisfaction: 6,
-    bloat: 6,
-    spriteUrl: '/assets/food/dal.png',
-  },
-  {
-    id: 'curd',
-    name: 'Curd',
-    servingLabel: '1 bowl',
-    calories: 100,
-    protein: 5,
-    carbs: 7,
-    fat: 5,
-    cost: 15,
-    satiety: 5,
-    satisfaction: 7,
-    bloat: 2,
-    spriteUrl: '/assets/food/curd.png',
-  },
-  {
-    id: 'banana',
-    name: 'Banana',
-    servingLabel: '1 banana',
-    calories: 105,
-    protein: 1.3,
-    carbs: 27,
-    fat: 0.4,
-    cost: 8,
-    satiety: 5,
-    satisfaction: 7,
-    bloat: 2,
-    spriteUrl: '/assets/food/banana.png',
-  },
-  {
-    id: 'soya_chunks',
-    name: 'Soya Chunks',
-    servingLabel: '50g dry',
-    calories: 170,
-    protein: 26,
-    carbs: 16,
-    fat: 0.5,
-    cost: 15,
-    satiety: 8,
-    satisfaction: 5,
-    bloat: 7,
-    spriteUrl: '/assets/food/soya_chunks.png',
-  },
-  {
-    id: 'roti',
-    name: 'Roti',
-    servingLabel: '2 rotis',
-    calories: 210,
-    protein: 6,
-    carbs: 42,
-    fat: 2,
-    cost: 12,
-    satiety: 8,
-    satisfaction: 6,
-    bloat: 4,
-    spriteUrl: '/assets/food/roti.png',
-  },
-  {
-    id: 'oats',
-    name: 'Oats',
-    servingLabel: '50g',
-    calories: 190,
-    protein: 6.5,
-    carbs: 34,
-    fat: 3.5,
-    cost: 14,
-    satiety: 9,
-    satisfaction: 5,
-    bloat: 3,
-    spriteUrl: '/assets/food/oats.png',
-  },
-  {
-    id: 'milk',
-    name: 'Milk',
-    servingLabel: '1 glass',
-    calories: 150,
-    protein: 8,
-    carbs: 12,
-    fat: 8,
-    cost: 18,
-    satiety: 6,
-    satisfaction: 7,
-    bloat: 4,
-    spriteUrl: '/assets/food/milk.png',
-  },
-  {
-    id: 'peanuts',
-    name: 'Peanuts',
-    servingLabel: '30g',
-    calories: 170,
-    protein: 8,
-    carbs: 5,
-    fat: 14,
-    cost: 12,
-    satiety: 7,
-    satisfaction: 8,
-    bloat: 4,
-    spriteUrl: '/assets/food/peanuts.png',
-  },
-];
+const FOOD_SPRITE_PATHS: Record<string, string> = {
+  cucumber: '/assets/food/cucumber.png',
+  paneer: '/assets/food/paneer.png',
+  eggs: '/assets/food/eggs.png',
+  rice: '/assets/food/rice.png',
+  dal: '/assets/food/dal.png',
+  curd: '/assets/food/curd.png',
+  banana: '/assets/food/banana.png',
+  soya_chunks: '/assets/food/soya_chunks.png',
+  roti: '/assets/food/roti.png',
+  oats: '/assets/food/oats.png',
+  milk: '/assets/food/milk.png',
+  peanuts: '/assets/food/peanuts.png',
+};
 
 /**
- * Placeholder queue data matching the 5 archetypes in `GAME_MECHANICS.md`
- * and visually styled to match the 5 characters in the reference image.
- * Later replace with Supabase fetch.
+ * Returns the canonical pantry from `GameEngine.getPantry()` enriched with sprite URLs.
  */
-export const INITIAL_CUSTOMERS: Customer[] = [
-  {
-    id: 'gym-bro',
-    name: 'Aarav',
-    archetype: 'Gym Bro · Cutting',
-    dialogue: 'High protein, low carbs bhai! Cutting season hai.',
-    budget: 100,
-    targets: {
-      calories: { min: 400, max: 550 },
-      protein: { min: 30, max: 40 },
-      carbs: { min: 20, max: 40 },
-      fat: { min: 10, max: 20 },
-    },
-    preferences: { minSatiety: 6, minSatisfaction: 5, maxBloat: 5 },
-    appearance: {
-      hairColor: '#241a18',
-      hairHighlight: '#3d2c28',
-      skinColor: '#f0b88f',
-      skinShade: '#d9956b',
-      shirtColor: '#f2e8d5',
-      shirtShade: '#d8c9ae',
-      hairStyle: 'messy',
-    },
-  },
-  {
-    id: 'broke-student',
-    name: 'Priya',
-    archetype: 'Broke Student',
-    dialogue: 'Sirf ₹40 hai bhaiya... pet bhar jaaye bas!',
-    budget: 40,
-    targets: {
-      calories: { min: 400, max: 650 },
-      protein: { min: 10, max: 25 },
-      carbs: { min: 45, max: 90 },
-      fat: { min: 5, max: 25 },
-    },
-    preferences: { minSatiety: 7, minSatisfaction: 4, maxBloat: 6 },
-    appearance: {
-      hairColor: '#231919',
-      hairHighlight: '#3b2b2b',
-      skinColor: '#e8ad82',
-      skinShade: '#ce8e62',
-      shirtColor: '#d95c78',
-      shirtShade: '#b5445e',
-      hairStyle: 'shoulder',
-    },
-  },
-  {
-    id: 'foodie',
-    name: 'Rohan',
-    archetype: 'Foodie',
-    dialogue: 'Aaj kuch tasty aur mast bana do, paisa no tension.',
-    budget: 120,
-    targets: {
-      calories: { min: 450, max: 750 },
-      protein: { min: 10, max: 35 },
-      carbs: { min: 40, max: 100 },
-      fat: { min: 10, max: 35 },
-    },
-    preferences: { minSatiety: 5, minSatisfaction: 8, maxBloat: 7 },
-    appearance: {
-      hairColor: '#211715',
-      hairHighlight: '#362723',
-      skinColor: '#e0a075',
-      skinShade: '#c48157',
-      shirtColor: '#6f8f45',
-      shirtShade: '#536d31',
-      hairStyle: 'spiky',
-    },
-  },
-  {
-    id: 'bulking-student',
-    name: 'Karthik',
-    archetype: 'Bulking Student',
-    dialogue: 'Full calories + protein chahiye, bulk chal raha hai!',
-    budget: 110,
-    targets: {
-      calories: { min: 650, max: 900 },
-      protein: { min: 25, max: 45 },
-      carbs: { min: 65, max: 120 },
-      fat: { min: 15, max: 35 },
-    },
-    preferences: { minSatiety: 7, minSatisfaction: 5, maxBloat: 7 },
-    appearance: {
-      hairColor: '#1e1615',
-      hairHighlight: '#332523',
-      skinColor: '#d9986d',
-      skinShade: '#bc7b53',
-      shirtColor: '#567891',
-      shirtShade: '#3d586c',
-      hairStyle: 'glasses',
-      hasGlasses: true,
-    },
-  },
-  {
-    id: 'mixed-challenge',
-    name: 'Kabir',
-    archetype: 'Balanced Order',
-    dialogue: 'Light, balanced, aur zyada mehnga nahi — perfect combo!',
-    budget: 80,
-    targets: {
-      calories: { min: 450, max: 700 },
-      protein: { min: 20, max: 35 },
-      carbs: { min: 40, max: 85 },
-      fat: { min: 10, max: 25 },
-    },
-    preferences: { minSatiety: 6, minSatisfaction: 6, maxBloat: 5 },
-    appearance: {
-      hairColor: '#261b18',
-      hairHighlight: '#3e2d28',
-      skinColor: '#d3956e',
-      skinShade: '#b57853',
-      shirtColor: '#e9e2d8',
-      shirtShade: '#cdc2b4',
-      hairStyle: 'short',
-    },
-  },
-];
+export function getPantryWithSprites(): Ingredient[] {
+  return engine.getPantry().map((raw) => ({
+    ...raw,
+    spriteUrl: FOOD_SPRITE_PATHS[raw.id] ?? '/assets/food/roti.png',
+  }));
+}
 
 /**
  * Configurable queue slot positions (depth perspective matching the reference).
@@ -351,117 +89,9 @@ export const THALI_DROP_SLOTS: Array<{ xPct: number; yPct: number }> = [
   { xPct: 30, yPct: 33 },
 ];
 
-export interface ServingReaction {
-  score: number;
-  mood: 'love' | 'happy' | 'meh' | 'bad';
-  message: string;
-  reputationDelta: number;
-}
-
-/**
- * Evaluates a served meal against the customer's targets, budget, satiety, satisfaction, and bloat.
- * Returns a score (0-100), pixel emoji mood, thank-you/reaction message, and reputation delta.
- */
-export function evaluateServing(summary: MealSummary, customer: Customer): ServingReaction {
-  const rangeScore = (val: number, min: number, max: number, tol: number) => {
-    if (val >= min && val <= max) return 1;
-    const dist = val < min ? min - val : val - max;
-    return Math.max(0, 1 - dist / tol);
-  };
-
-  const nutritionScore =
-    (rangeScore(summary.calories, customer.targets.calories.min, customer.targets.calories.max, 180) +
-      rangeScore(summary.protein, customer.targets.protein.min, customer.targets.protein.max, 18) +
-      rangeScore(summary.carbs, customer.targets.carbs.min, customer.targets.carbs.max, 35) +
-      rangeScore(summary.fat, customer.targets.fat.min, customer.targets.fat.max, 18)) *
-    (35 / 4);
-
-  const remainingRatio = Math.max(0, Math.min(1, (customer.budget - summary.cost) / Math.max(1, customer.budget)));
-  const budgetScore = summary.cost <= customer.budget ? 25 * (0.6 + 0.4 * remainingRatio) : 0;
-  const satietyScore = 15 * Math.max(0, Math.min(1, summary.satiety / 10));
-  const satisfactionScore = 15 * Math.max(0, Math.min(1, summary.satisfaction / 10));
-  const bloatScore =
-    10 *
-    (customer.preferences.maxBloat >= 10
-      ? 1
-      : Math.max(0, Math.min(1, (10 - summary.bloat) / (10 - customer.preferences.maxBloat))));
-
-  const score = Math.round(
-    Math.max(0, Math.min(100, nutritionScore + budgetScore + satietyScore + satisfactionScore + bloatScore))
-  );
-
-  if (score >= 80) {
-    return {
-      score,
-      mood: 'love',
-      message: 'Thanks bhai! Ekdum mast khana tha! ❤',
-      reputationDelta: 4,
-    };
-  }
-  if (score >= 60) {
-    return {
-      score,
-      mood: 'happy',
-      message: 'Thanks! Sahi tha, maza aa gaya!',
-      reputationDelta: 0,
-    };
-  }
-  if (score >= 40) {
-    return {
-      score,
-      mood: 'meh',
-      message: 'Thanks... theek hi tha bhai.',
-      reputationDelta: -8,
-    };
-  }
-  return {
-    score,
-    mood: 'bad',
-    message: 'Arre bhai, yeh kya bana diya?!',
-    reputationDelta: -15,
-  };
-}
-
-export function calculateMealSummary(
-  placedItems: PlacedFoodItem[],
-  ingredients: Ingredient[]
-): MealSummary {
-  const byId = new Map(ingredients.map((item) => [item.id, item]));
-  const summary: MealSummary = {
-    calories: 0,
-    protein: 0,
-    carbs: 0,
-    fat: 0,
-    cost: 0,
-    satiety: 0,
-    satisfaction: 0,
-    bloat: 0,
-    servings: 0,
-  };
-
-  let weightedSatiety = 0;
-  let weightedSatisfaction = 0;
-  let weightedBloat = 0;
-
-  for (const placed of placedItems) {
-    const item = byId.get(placed.ingredientId);
-    if (!item) continue;
-    summary.calories += item.calories;
-    summary.protein += item.protein;
-    summary.carbs += item.carbs;
-    summary.fat += item.fat;
-    summary.cost += item.cost;
-    summary.servings += 1;
-    weightedSatiety += item.satiety;
-    weightedSatisfaction += item.satisfaction;
-    weightedBloat += item.bloat;
-  }
-
-  if (summary.servings > 0) {
-    summary.satiety = weightedSatiety / summary.servings;
-    summary.satisfaction = weightedSatisfaction / summary.servings;
-    summary.bloat = weightedBloat / summary.servings;
-  }
-
-  return summary;
+export function scoreToMood(score: number): 'love' | 'happy' | 'meh' | 'bad' {
+  if (score >= 85) return 'love';
+  if (score >= 70) return 'happy';
+  if (score >= 50) return 'meh';
+  return 'bad';
 }

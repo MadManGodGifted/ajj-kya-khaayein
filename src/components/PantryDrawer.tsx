@@ -1,5 +1,5 @@
 import React from 'react';
-import { GAME_CONFIG } from '../data/gameData';
+import { getMaxQuantityPerIngredient, UI_CONFIG } from '../data/gameData';
 import type { Ingredient } from '../types/game';
 
 interface PantryDrawerProps {
@@ -25,7 +25,8 @@ export const PantryDrawer: React.FC<PantryDrawerProps> = ({
   onRemoveLastIngredient,
   onClose,
 }) => {
-  const thaliFull = totalItemsOnThali >= GAME_CONFIG.maxItemsOnThali;
+  const maxQty = getMaxQuantityPerIngredient();
+  const thaliFull = totalItemsOnThali >= UI_CONFIG.maxItemsOnThali;
 
   return (
     <section
@@ -38,7 +39,7 @@ export const PantryDrawer: React.FC<PantryDrawerProps> = ({
         <div className="pantry-drawer-title">
           <span>Pantry Shelf</span>
           <span className="pantry-drawer-sub">
-            Click an item to add to thali · {totalItemsOnThali}/{GAME_CONFIG.maxItemsOnThali}
+            Click an item to add to thali · {totalItemsOnThali}/{UI_CONFIG.maxItemsOnThali}
           </span>
         </div>
         <button
@@ -54,7 +55,7 @@ export const PantryDrawer: React.FC<PantryDrawerProps> = ({
       <div className="pantry-grid">
         {ingredients.map((item) => {
           const qty = quantityById.get(item.id) ?? 0;
-          const atMaxQty = qty >= GAME_CONFIG.maxQuantityPerIngredient;
+          const atMaxQty = qty >= maxQty;
           const disabled = thaliFull || atMaxQty;
 
           return (

@@ -7,6 +7,8 @@ interface CustomerStatsProps {
   summary: MealSummary;
   reputation: number;
   reputationDelta: number | null;
+  day: number;
+  maxDays: number;
   isBusyServing: boolean;
   onServe: () => void;
   onClearThali: () => void;
@@ -17,7 +19,8 @@ interface CustomerStatsProps {
  *   1. Satiety (green stomach capsule)
  *   2. Cost / Budget (gold ₹ capsule)
  *   3. Satisfaction (coral smiley capsule)
- * Plus the ornate gold heart frame now serving as the live REPUTATION BAR (starts at 100%)
+ * Plus the ornate gold heart frame serving as the live REPUTATION BAR
+ * (starts at `GAME_CONFIG.startingReputation` = 50% and updates once per day)
  * with dynamic Serve / Clear controls neatly below it.
  */
 export const CustomerStats: React.FC<CustomerStatsProps> = ({
@@ -25,6 +28,8 @@ export const CustomerStats: React.FC<CustomerStatsProps> = ({
   summary,
   reputation,
   reputationDelta,
+  day,
+  maxDays,
   isBusyServing,
   onServe,
   onClearThali,
@@ -34,6 +39,8 @@ export const CustomerStats: React.FC<CustomerStatsProps> = ({
   const budgetPct = Math.min(100, Math.round((summary.cost / Math.max(1, budgetMax)) * 100));
   const satisfactionPct = Math.min(100, Math.round((summary.satisfaction / 10) * 100));
   const isOverBudget = customer !== null && summary.cost > customer.budget;
+  const isHighBloat =
+    customer !== null && summary.servings > 0 && summary.bloat > customer.preferences.maxBloat;
 
   const repColor =
     reputation >= 70
@@ -68,10 +75,10 @@ export const CustomerStats: React.FC<CustomerStatsProps> = ({
       label: 'Mood',
       frame: UI_ASSETS.meterSatisfaction,
       pct: satisfactionPct,
-      fillColor: '#e06d62',
-      highlightColor: '#ffa196',
+      fillColor: isHighBloat ? '#d97a36' : '#e06d62',
+      highlightColor: isHighBloat ? '#ffbe73' : '#ffa196',
       valueText: `${summary.satisfaction.toFixed(1)}/10`,
-      warn: false,
+      warn: isHighBloat,
     },
   ];
 
@@ -108,8 +115,11 @@ export const CustomerStats: React.FC<CustomerStatsProps> = ({
         ))}
       </div>
 
-      {/* Ornate gold heart frame = Live Reputation Bar (starts at 100%) */}
-      <div className="ornate-plaque-wrap" title={`Canteen Reputation: ${reputation}%`}>
+      {/* Ornate gold heart frame = Live Reputation Bar */}
+      <div
+        className="ornate-plaque-wrap"
+        title={`Day ${day}/${maxDays} · Canteen Reputation: ${reputation}%`}
+      >
         <img
           src={UI_ASSETS.ornateFrame}
           alt="Reputation bar frame"
@@ -127,7 +137,6 @@ export const CustomerStats: React.FC<CustomerStatsProps> = ({
           <span className="rep-bar-text">REP {reputation}%</span>
         </div>
 
-        {/* Floating reputation delta badge (+4 / -8 / -15) */}
         {reputationDelta !== null && (
           <span
             className={`rep-delta-pop ${

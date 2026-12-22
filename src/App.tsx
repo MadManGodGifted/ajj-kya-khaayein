@@ -3,6 +3,8 @@ import { AmbientEffects } from './components/AmbientEffects';
 import { CustomerQueue } from './components/CustomerQueue';
 import { CustomerSpeechBubble } from './components/CustomerSpeechBubble';
 import { CustomerStats } from './components/CustomerStats';
+import { DaySummaryOverlay } from './components/DaySummaryOverlay';
+import { EndingOverlay } from './components/EndingOverlay';
 import { NutritionMeters } from './components/NutritionMeters';
 import { PantryDrawer } from './components/PantryDrawer';
 import { PantryToggleButton } from './components/PantryToggleButton';
@@ -12,30 +14,46 @@ import { StartMenu } from './components/StartMenu';
 import { Thali } from './components/Thali';
 import { TitleSign } from './components/TitleSign';
 import {
-  calculateMealSummary,
-  evaluateServing,
-  GAME_CONFIG,
-  INITIAL_CUSTOMERS,
-  PANTRY_INGREDIENTS,
+  getPantryWithSprites,
+  scoreToMood,
   THALI_DROP_SLOTS,
+  UI_CONFIG,
 } from './data/gameData';
-import type { Customer, Ingredient, PlacedFoodItem } from './types/game';
+import {
+  engine,
+  getEngineConfig,
+  getRemainingQueueForDay,
+  restoreDefaultCustomers,
+  setActiveDayCustomers,
+} from './engine/engineBridge';
+import {
+  clearStoredSessionId,
+  loadSupabaseDayQueue,
+} from './services/gameSessionService';
+import type {
+  GameState,
+  Ingredient,
+  MealFeedback,
+  PlacedFoodItem,
+  ScoreBreakdown,
+} from './types/game';
 
 export const App: React.FC = () => {
   const [hasStarted, setHasStarted] = useState(false);
-  const [queue, setQueue] = useState<Customer[]>(INITIAL_CUSTOMERS);
-  const [servedCount, setServedCount] = useState(0);
+  const [gameState, setGameState] = useState<GameState | null>(null);
   const [placedItems, setPlacedItems] = useState<PlacedFoodItem[]>([]);
   const [isPantryOpen, setIsPantryOpen] = useState(false);
-
-  // Reputation starts at 100% and changes based on serving performance
-  const [reputation, setReputation] = useState(100);
-  const [reputationDelta, setReputationDelta] = useState<number | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [isLoadingTransition, setIsLoadingTransition] = useState(false);
+  const [supabaseSessionId, setSupabaseSessionId] = useState<string | null>(null);
+  const [dataSourceLabel, setDataSourceLabel] = useState<'local' | 'supabase'>('local');
 
   // Post-serve customer reaction beat (thank-you message + pixel emoji + leave animation)
   const [reactionMessage, setReactionMessage] = useState<string | null>(null);
   const [reactionMood, setReactionMood] = useState<ReactionMood | null>(null);
   const [reactionScore, setReactionScore] = useState<number | null>(null);
+  const [reactionFeedback, setReactionFeedback] = useState<MealFeedback | null>(null);
+  const [reactionBreakdown, setReactionBreakdown] = useState<ScoreBreakdown | null>(null);
   const [isActiveLeaving, setIsActiveLeaving] = useState(false);
 
   const instanceCounterRef = useRef(0);
@@ -43,8 +61,13 @@ export const App: React.FC = () => {
   const zCounterRef = useRef(1);
   const timersRef = useRef<number[]>([]);
 
+  const pantryIngredients = useMemo(() => getPantryWithSprites(), []);
+  const ingredientsById = useMemo(
+    () => new Map(pantryIngredients.map((item) => [item.id, item])),
+    [pantryIngredients]
+  );
+
   const isBusyServing = reactionMessage !== null || isActiveLeaving;
-  const activeCustomer = queue[0] ?? null;
 
   useEffect(() => {
     return () => {
@@ -52,10 +75,105 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  const ingredientsById = useMemo(
-    () => new Map(PANTRY_INGREDIENTS.map((item) => [item.id, item])),
-    []
+  const clearReactionAndTimers = useCallback(() => {
+    timersRef.current.forEach((id) => window.clearTimeout(id));
+    timersRef.current = [];
+    setReactionMessage(null);
+    setReactionMood(null);
+    setReactionScore(null);
+    setReactionFeedback(null);
+    setReactionBreakdown(null);
+    setIsActiveLeaving(false);
+  }, []);
+
+  const showTransientMessage = useCallback((msg: string) => {
+    setStatusMessage(msg);
+    const id = window.setTimeout(() => {
+      setStatusMessage((prev) => (prev === msg ? null : prev));
+    }, 3600);
+    timersRef.current.push(id);
+  }, []);
+
+  const startFreshRun = useCallback(
+    async (isRestart: boolean) => {
+      clearReactionAndTimers();
+      setIsPantryOpen(false);
+      setPlacedItems([]);
+      slotCounterRef.current = 0;
+      setIsLoadingTransition(true);
+
+      try {
+        if (isRestart) {
+          clearStoredSessionId();
+        }
+        const remote = await loadSupabaseDayQueue(
+          1,
+          isRestart ? null : supabaseSessionId,
+          isRestart
+        );
+
+        if (remote.connected && remote.customers) {
+          setActiveDayCustomers(remote.customers);
+          setSupabaseSessionId(remote.sessionId);
+          setDataSourceLabel('supabase');
+        } else {
+          restoreDefaultCustomers();
+          setDataSourceLabel('local');
+          if (remote.connected && remote.error) {
+            showTransientMessage(`Supabase fallback to local: ${remote.error}`);
+          }
+        }
+
+        const started = isRestart ? engine.restartGame() : engine.startGame();
+        if ('success' in started && started.success === false) {
+          showTransientMessage(started.error);
+          return;
+        }
+        setGameState(started as GameState);
+        setHasStarted(true);
+      } finally {
+        setIsLoadingTransition(false);
+      }
+    },
+    [clearReactionAndTimers, showTransientMessage, supabaseSessionId]
   );
+
+  const handleStartNextDay = useCallback(async () => {
+    if (!gameState || gameState.status !== 'daySummary' || isLoadingTransition) return;
+    clearReactionAndTimers();
+    setIsPantryOpen(false);
+    setPlacedItems([]);
+    slotCounterRef.current = 0;
+    setIsLoadingTransition(true);
+
+    try {
+      const targetDay = gameState.day + 1;
+      if (dataSourceLabel === 'supabase' && supabaseSessionId) {
+        const remote = await loadSupabaseDayQueue(targetDay, supabaseSessionId, false);
+        if (remote.customers) {
+          setActiveDayCustomers(remote.customers);
+        } else if (remote.error) {
+          showTransientMessage(`Day ${targetDay} queue error: ${remote.error}`);
+          return;
+        }
+      }
+
+      const next = engine.startNextDay();
+      if ('success' in next && next.success === false) {
+        showTransientMessage(next.error);
+        return;
+      }
+      setGameState(next as GameState);
+    } finally {
+      setIsLoadingTransition(false);
+    }
+  }, [clearReactionAndTimers, dataSourceLabel, gameState, isLoadingTransition, showTransientMessage, supabaseSessionId]);
+
+  const queue = useMemo(
+    () => (gameState ? getRemainingQueueForDay(gameState) : []),
+    [gameState]
+  );
+  const activeCustomer = queue[0] ?? null;
 
   const quantityById = useMemo(() => {
     const counts = new Map<string, number>();
@@ -66,39 +184,43 @@ export const App: React.FC = () => {
   }, [placedItems]);
 
   const mealSummary = useMemo(
-    () => calculateMealSummary(placedItems, PANTRY_INGREDIENTS),
-    [placedItems]
+    () => gameState?.mealSummary ?? engine.getMealSummary(),
+    [gameState]
   );
 
   const handleAddIngredient = useCallback(
     (ingredient: Ingredient) => {
-      if (isBusyServing || !activeCustomer) return;
-      setPlacedItems((prev) => {
-        if (prev.length >= GAME_CONFIG.maxItemsOnThali) return prev;
-        const currentQty = prev.filter((p) => p.ingredientId === ingredient.id).length;
-        if (currentQty >= GAME_CONFIG.maxQuantityPerIngredient) return prev;
+      if (isBusyServing || !activeCustomer || gameState?.status !== 'playing') return;
+      if (placedItems.length >= UI_CONFIG.maxItemsOnThali) return;
 
-        const slot = THALI_DROP_SLOTS[slotCounterRef.current % THALI_DROP_SLOTS.length];
-        slotCounterRef.current += 1;
-        instanceCounterRef.current += 1;
-        zCounterRef.current += 1;
+      const res = engine.addIngredient(ingredient.id, 1);
+      if (!res.success) {
+        showTransientMessage(res.error);
+        return;
+      }
 
-        const jitterX = ((instanceCounterRef.current * 7) % 5) - 2;
-        const jitterY = ((instanceCounterRef.current * 11) % 5) - 2;
+      setGameState(res.state);
 
-        return [
-          ...prev,
-          {
-            instanceId: `${ingredient.id}-${instanceCounterRef.current}`,
-            ingredientId: ingredient.id,
-            xPct: slot.xPct + jitterX,
-            yPct: slot.yPct + jitterY,
-            zIndex: zCounterRef.current,
-          },
-        ];
-      });
+      const slot = THALI_DROP_SLOTS[slotCounterRef.current % THALI_DROP_SLOTS.length];
+      slotCounterRef.current += 1;
+      instanceCounterRef.current += 1;
+      zCounterRef.current += 1;
+
+      const jitterX = ((instanceCounterRef.current * 7) % 5) - 2;
+      const jitterY = ((instanceCounterRef.current * 11) % 5) - 2;
+
+      setPlacedItems((prev) => [
+        ...prev,
+        {
+          instanceId: `${ingredient.id}-${instanceCounterRef.current}`,
+          ingredientId: ingredient.id,
+          xPct: slot.xPct + jitterX,
+          yPct: slot.yPct + jitterY,
+          zIndex: zCounterRef.current,
+        },
+      ]);
     },
-    [activeCustomer, isBusyServing]
+    [activeCustomer, gameState?.status, isBusyServing, placedItems.length, showTransientMessage]
   );
 
   const handleMoveItem = useCallback((instanceId: string, xPct: number, yPct: number) => {
@@ -109,77 +231,125 @@ export const App: React.FC = () => {
     );
   }, []);
 
-  const handleRemoveItem = useCallback((instanceId: string) => {
-    setPlacedItems((prev) => prev.filter((item) => item.instanceId !== instanceId));
-  }, []);
+  const handleRemoveItem = useCallback(
+    (instanceId: string) => {
+      if (isBusyServing || gameState?.status !== 'playing') return;
+      const target = placedItems.find((item) => item.instanceId === instanceId);
+      if (!target) return;
 
-  const handleRemoveLastIngredient = useCallback((ingredientId: string) => {
-    setPlacedItems((prev) => {
-      const idx = [...prev].reverse().findIndex((p) => p.ingredientId === ingredientId);
-      if (idx === -1) return prev;
-      const actualIdx = prev.length - 1 - idx;
-      return prev.filter((_, i) => i !== actualIdx);
-    });
-  }, []);
+      const res = engine.removeIngredient(target.ingredientId, 1);
+      if (!res.success) {
+        showTransientMessage(res.error);
+        return;
+      }
+
+      setGameState(res.state);
+      setPlacedItems((prev) => prev.filter((item) => item.instanceId !== instanceId));
+    },
+    [gameState?.status, isBusyServing, placedItems, showTransientMessage]
+  );
+
+  const handleRemoveLastIngredient = useCallback(
+    (ingredientId: string) => {
+      if (isBusyServing || gameState?.status !== 'playing') return;
+      const res = engine.removeIngredient(ingredientId, 1);
+      if (!res.success) {
+        showTransientMessage(res.error);
+        return;
+      }
+
+      setGameState(res.state);
+      setPlacedItems((prev) => {
+        const idx = [...prev].reverse().findIndex((p) => p.ingredientId === ingredientId);
+        if (idx === -1) return prev;
+        const actualIdx = prev.length - 1 - idx;
+        return prev.filter((_, i) => i !== actualIdx);
+      });
+    },
+    [gameState?.status, isBusyServing, showTransientMessage]
+  );
 
   const handleClearThali = useCallback(() => {
+    if (isBusyServing || gameState?.status !== 'playing') return;
+    const ids = Array.from(quantityById.keys());
+    let latestState = gameState;
+    for (const id of ids) {
+      const res = engine.setIngredientQuantity(id, 0);
+      if (res.success) {
+        latestState = res.state;
+      }
+    }
+    setGameState(latestState);
     setPlacedItems([]);
     slotCounterRef.current = 0;
-  }, []);
+  }, [gameState, isBusyServing, quantityById]);
 
   const handleServe = useCallback(() => {
-    if (!activeCustomer || isBusyServing || mealSummary.servings === 0) return;
-    if (mealSummary.cost > activeCustomer.budget) return;
+    if (!activeCustomer || isBusyServing || !gameState || gameState.status !== 'playing') return;
 
-    const reaction = evaluateServing(mealSummary, activeCustomer);
+    const result = engine.submitMeal();
+    if (!result.success) {
+      showTransientMessage(result.error);
+      return;
+    }
+
+    const updated = engine.getGameState();
+    if (updated) {
+      setGameState(updated);
+    }
+
     setIsPantryOpen(false);
-    setReactionMessage(reaction.message);
-    setReactionMood(reaction.mood);
-    setReactionScore(reaction.score);
-    setReputation((prev) => Math.max(0, Math.min(100, prev + reaction.reputationDelta)));
-    setReputationDelta(reaction.reputationDelta);
+    setReactionMessage(result.feedback.reaction);
+    setReactionMood(scoreToMood(result.score));
+    setReactionScore(result.score);
+    setReactionFeedback(result.feedback);
+    setReactionBreakdown(result.breakdown);
 
-    // Clear the served thali immediately
+    // Clear served thali visually
     setPlacedItems([]);
     slotCounterRef.current = 0;
 
-    // Step 1: After customer finishes thanking & showing emoji, fade them out
+    // Step 1: Give player time to read score breakdown + feedback, then fade customer out
     const leaveTimer = window.setTimeout(() => {
       setIsActiveLeaving(true);
-    }, 1850);
+    }, 2400);
 
-    // Step 2: Permanently remove the served customer from the queue (do NOT append to end)
-    const removeTimer = window.setTimeout(() => {
-      setQueue((prev) => prev.slice(1));
-      setServedCount((prev) => prev + 1);
+    // Step 2: Advance engine via `nextCustomer()` (handles next order, daySummary, won/lost/completed)
+    const nextTimer = window.setTimeout(() => {
+      const nextRes = engine.nextCustomer();
+      if (nextRes.success) {
+        setGameState(nextRes.state);
+      } else {
+        showTransientMessage(nextRes.error);
+      }
       setReactionMessage(null);
       setReactionMood(null);
       setReactionScore(null);
+      setReactionFeedback(null);
+      setReactionBreakdown(null);
       setIsActiveLeaving(false);
-      setReputationDelta(null);
-    }, 2400);
+    }, 2950);
 
-    timersRef.current.push(leaveTimer, removeTimer);
-  }, [activeCustomer, isBusyServing, mealSummary]);
+    timersRef.current.push(leaveTimer, nextTimer);
+  }, [activeCustomer, gameState, isBusyServing, showTransientMessage]);
 
-  const handleRestartQueue = useCallback(() => {
-    timersRef.current.forEach((id) => window.clearTimeout(id));
-    timersRef.current = [];
-    setQueue(INITIAL_CUSTOMERS);
-    setServedCount(0);
-    setPlacedItems([]);
-    slotCounterRef.current = 0;
-    setReputation(100);
-    setReputationDelta(null);
-    setReactionMessage(null);
-    setReactionMood(null);
-    setReactionScore(null);
-    setIsActiveLeaving(false);
-  }, []);
+  const handleRestart = useCallback(() => {
+    void startFreshRun(true);
+  }, [startFreshRun]);
 
-  if (!hasStarted) {
-    return <StartMenu onStart={() => setHasStarted(true)} />;
+  if (!hasStarted || !gameState) {
+    return <StartMenu onStart={() => void startFreshRun(false)} />;
   }
+
+  const maxDays = gameState.maxDays;
+  const customersPerDay = getEngineConfig().customersPerDay;
+  const dailySummary =
+    gameState.status === 'daySummary' ? engine.getDailySummary() : null;
+  const isTerminal =
+    gameState.status === 'won' ||
+    gameState.status === 'lost' ||
+    gameState.status === 'completed';
+  const finalResults = isTerminal ? engine.getFinalResults() : null;
 
   return (
     <main className="game-viewport">
@@ -193,23 +363,41 @@ export const App: React.FC = () => {
         {/* Layer 3: Upper title sign */}
         <TitleSign />
 
-        {/* Layer 4: Upper section — Larger Speech Bubble closer to active customer + FIFO Queue */}
+        {/* Compact Day / Data-source badge */}
+        <div className="day-hud-pill" aria-live="polite">
+          <span>DAY {gameState.day}/{maxDays}</span>
+          <span className="day-hud-sep">·</span>
+          <span>{dataSourceLabel === 'supabase' ? 'LIVE DB' : 'LOCAL'}</span>
+        </div>
+
+        {/* Transient error/status toast */}
+        {statusMessage && (
+          <div className="engine-status-toast" role="alert">
+            {statusMessage}
+          </div>
+        )}
+
+        {/* Layer 4: Upper section — Speech Bubble + FIFO Queue */}
         <div className="upper-section">
           {activeCustomer && (
             <CustomerSpeechBubble
               customer={activeCustomer}
-              customerNumber={servedCount + 1}
-              totalCustomers={INITIAL_CUSTOMERS.length}
+              customerNumber={gameState.customerIndex + 1}
+              totalCustomers={customersPerDay}
+              day={gameState.day}
+              maxDays={maxDays}
               reactionMessage={reactionMessage}
               reactionMood={reactionMood}
               reactionScore={reactionScore}
+              reactionFeedback={reactionFeedback}
+              reactionBreakdown={reactionBreakdown}
             />
           )}
           <CustomerQueue
             customers={queue}
             activeReactionMood={reactionMood}
             isActiveLeaving={isActiveLeaving}
-            onRestartQueue={handleRestartQueue}
+            onRestartQueue={handleRestart}
           />
         </div>
 
@@ -223,7 +411,7 @@ export const App: React.FC = () => {
 
           <CounterForegroundPlant />
 
-          {/* Left: Three dynamic horizontal nutritional meters */}
+          {/* Left: Dynamic horizontal nutritional meters (Carbs, Protein, Calories, Fat) */}
           {activeCustomer && (
             <NutritionMeters customer={activeCustomer} summary={mealSummary} />
           )}
@@ -261,8 +449,10 @@ export const App: React.FC = () => {
         <CustomerStats
           customer={activeCustomer}
           summary={mealSummary}
-          reputation={reputation}
-          reputationDelta={reputationDelta}
+          reputation={gameState.reputation}
+          reputationDelta={null}
+          day={gameState.day}
+          maxDays={maxDays}
           isBusyServing={isBusyServing}
           onServe={handleServe}
           onClearThali={handleClearThali}
@@ -276,13 +466,32 @@ export const App: React.FC = () => {
         />
         <PantryDrawer
           isOpen={isPantryOpen}
-          ingredients={PANTRY_INGREDIENTS}
+          ingredients={pantryIngredients}
           quantityById={quantityById}
           totalItemsOnThali={placedItems.length}
           onAddIngredient={handleAddIngredient}
           onRemoveLastIngredient={handleRemoveLastIngredient}
           onClose={() => setIsPantryOpen(false)}
         />
+
+        {/* Day Summary Overlay */}
+        {dailySummary && (
+          <DaySummaryOverlay
+            summary={dailySummary}
+            maxDays={maxDays}
+            isLoadingNextDay={isLoadingTransition}
+            onStartNextDay={() => void handleStartNextDay()}
+          />
+        )}
+
+        {/* Final Ending Overlay (won / lost / completed) */}
+        {finalResults && (
+          <EndingOverlay
+            results={finalResults}
+            isLoadingRestart={isLoadingTransition}
+            onRestart={handleRestart}
+          />
+        )}
       </div>
     </main>
   );

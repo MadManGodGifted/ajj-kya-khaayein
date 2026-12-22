@@ -1,27 +1,36 @@
 import React from 'react';
-import type { Customer } from '../types/game';
+import type { Customer, MealFeedback, ScoreBreakdown } from '../types/game';
 import type { ReactionMood } from './PixelEmoji';
 
 interface CustomerSpeechBubbleProps {
   customer: Customer;
   customerNumber: number;
   totalCustomers: number;
+  day: number;
+  maxDays: number;
   reactionMessage?: string | null;
   reactionMood?: ReactionMood | null;
   reactionScore?: number | null;
+  reactionFeedback?: MealFeedback | null;
+  reactionBreakdown?: ScoreBreakdown | null;
 }
 
 /**
  * Larger parchment speech bubble positioned directly beside the active customer.
- * Shows the customer's order initially, then switches to their thank-you/reaction message after serving.
+ * Shows the customer's order, effective budget, and preferences initially,
+ * then switches to the engine's score breakdown and feedback after serving.
  */
 export const CustomerSpeechBubble: React.FC<CustomerSpeechBubbleProps> = ({
   customer,
   customerNumber,
   totalCustomers,
+  day,
+  maxDays,
   reactionMessage,
   reactionMood,
   reactionScore,
+  reactionFeedback,
+  reactionBreakdown,
 }) => {
   const isReaction = Boolean(reactionMessage);
 
@@ -35,7 +44,7 @@ export const CustomerSpeechBubble: React.FC<CustomerSpeechBubbleProps> = ({
       <div className="speech-bubble-header">
         <span className="speech-name">{customer.name}</span>
         <span className="speech-counter">
-          {customerNumber}/{totalCustomers}
+          D{day}/{maxDays} · {customerNumber}/{totalCustomers}
         </span>
       </div>
 
@@ -47,6 +56,23 @@ export const CustomerSpeechBubble: React.FC<CustomerSpeechBubbleProps> = ({
 
       <p className="speech-text">“{isReaction ? reactionMessage : customer.dialogue}”</p>
 
+      {isReaction && reactionBreakdown && (
+        <div className="speech-breakdown" aria-label="Score breakdown">
+          <span>NUT {reactionBreakdown.nutrition}/35</span>
+          <span>BUD {reactionBreakdown.budget}/25</span>
+          <span>SAT {reactionBreakdown.satiety}/15</span>
+          <span>MOOD {reactionBreakdown.satisfaction}/15</span>
+          <span>BLT {reactionBreakdown.bloat}/10</span>
+        </div>
+      )}
+
+      {isReaction && reactionFeedback && (
+        <div className="speech-feedback-hints">
+          <div className="feedback-pos">+ {reactionFeedback.positive}</div>
+          <div className="feedback-imp">! {reactionFeedback.improvement}</div>
+        </div>
+      )}
+
       {!isReaction && (
         <div className="speech-footer">
           <span className="speech-budget-chip">
@@ -56,7 +82,12 @@ export const CustomerSpeechBubble: React.FC<CustomerSpeechBubbleProps> = ({
               className="speech-coin-icon"
               draggable={false}
             />
-            Budget: ₹{customer.budget}
+            ₹{customer.budget}
+          </span>
+          <span className="speech-pref-chip" title="Effective preferences for this day">
+            S≥{customer.preferences.minSatiety.toFixed(1)} · M≥
+            {customer.preferences.minSatisfaction.toFixed(1)} · B≤
+            {customer.preferences.maxBloat.toFixed(1)}
           </span>
         </div>
       )}
