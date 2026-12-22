@@ -1,0 +1,19 @@
+{
+  "skills": {
+    "game-docs": {
+      "commit": "2edd54a2af7234030770e862b155057df79988be",
+      "computedHash": "d1bbdebee0ecef2ef564f5de012ba747be3f4ec3ea15b5fa80d64f85a06003dd",
+      "skillPath": "skills/workflows/game-docs/SKILL.md",
+      "source": "gamedev-skills/awesome-gamedev-agent-skills",
+      "sourceType": "github"
+    },
+    "prototype-fast": {
+      "commit": "2edd54a2af7234030770e862b155057df79988be",
+      "computedHash": "ca07acbc3da4584d9dec4fb17a74b75ef1981fd782ed410a01ed42138580ce0d",
+      "skillPath": "skills/workflows/prototype-fast/SKILL.md",
+      "source": "gamedev-skills/awesome-gamedev-agent-skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
