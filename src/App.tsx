@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AmbientEffects } from './components/AmbientEffects';
 import { CustomerQueue } from './components/CustomerQueue';
 import { CustomerSpeechBubble } from './components/CustomerSpeechBubble';
@@ -6,31 +6,49 @@ import { CustomerStats } from './components/CustomerStats';
 import { NutritionMeters } from './components/NutritionMeters';
 import { PantryDrawer } from './components/PantryDrawer';
 import { PantryToggleButton } from './components/PantryToggleButton';
+import type { ReactionMood } from './components/PixelEmoji';
 import { CounterForegroundPlant, RestaurantBackground } from './components/RestaurantBackground';
 import { Thali } from './components/Thali';
 import { TitleSign } from './components/TitleSign';
 import {
   calculateMealSummary,
+  evaluateServing,
   GAME_CONFIG,
   INITIAL_CUSTOMERS,
   PANTRY_INGREDIENTS,
   THALI_DROP_SLOTS,
 } from './data/gameData';
-import type { Ingredient, PlacedFoodItem } from './types/game';
+import type { Customer, Ingredient, PlacedFoodItem } from './types/game';
 
 export const App: React.FC = () => {
-  const [customers] = useState(INITIAL_CUSTOMERS);
-  const [activeCustomerIndex, setActiveCustomerIndex] = useState(0);
+  const [queue, setQueue] = useState<Customer[]>(INITIAL_CUSTOMERS);
+  const [servedCount, setServedCount] = useState(0);
   const [placedItems, setPlacedItems] = useState<PlacedFoodItem[]>([]);
   const [isPantryOpen, setIsPantryOpen] = useState(false);
-  const [serveFeedback, setServeFeedback] = useState<string | null>(null);
+
+  // Reputation starts at 100% and changes based on serving performance
+  const [reputation, setReputation] = useState(100);
+  const [reputationDelta, setReputationDelta] = useState<number | null>(null);
+
+  // Post-serve customer reaction beat (thank-you message + pixel emoji + leave animation)
+  const [reactionMessage, setReactionMessage] = useState<string | null>(null);
+  const [reactionMood, setReactionMood] = useState<ReactionMood | null>(null);
+  const [reactionScore, setReactionScore] = useState<number | null>(null);
+  const [isActiveLeaving, setIsActiveLeaving] = useState(false);
 
   const instanceCounterRef = useRef(0);
   const slotCounterRef = useRef(0);
   const zCounterRef = useRef(1);
-  const feedbackTimerRef = useRef<number | null>(null);
+  const timersRef = useRef<number[]>([]);
 
-  const activeCustomer = customers[activeCustomerIndex] ?? customers[0];
+  const isBusyServing = reactionMessage !== null || isActiveLeaving;
+  const activeCustomer = queue[0] ?? null;
+
+  useEffect(() => {
+    return () => {
+      timersRef.current.forEach((id) => window.clearTimeout(id));
+    };
+  }, []);
 
   const ingredientsById = useMemo(
     () => new Map(PANTRY_INGREDIENTS.map((item) => [item.id, item])),
@@ -50,42 +68,36 @@ export const App: React.FC = () => {
     [placedItems]
   );
 
-  const showTemporaryFeedback = useCallback((message: string) => {
-    setServeFeedback(message);
-    if (feedbackTimerRef.current !== null) {
-      window.clearTimeout(feedbackTimerRef.current);
-    }
-    feedbackTimerRef.current = window.setTimeout(() => {
-      setServeFeedback(null);
-    }, 1800);
-  }, []);
+  const handleAddIngredient = useCallback(
+    (ingredient: Ingredient) => {
+      if (isBusyServing || !activeCustomer) return;
+      setPlacedItems((prev) => {
+        if (prev.length >= GAME_CONFIG.maxItemsOnThali) return prev;
+        const currentQty = prev.filter((p) => p.ingredientId === ingredient.id).length;
+        if (currentQty >= GAME_CONFIG.maxQuantityPerIngredient) return prev;
 
-  const handleAddIngredient = useCallback((ingredient: Ingredient) => {
-    setPlacedItems((prev) => {
-      if (prev.length >= GAME_CONFIG.maxItemsOnThali) return prev;
-      const currentQty = prev.filter((p) => p.ingredientId === ingredient.id).length;
-      if (currentQty >= GAME_CONFIG.maxQuantityPerIngredient) return prev;
+        const slot = THALI_DROP_SLOTS[slotCounterRef.current % THALI_DROP_SLOTS.length];
+        slotCounterRef.current += 1;
+        instanceCounterRef.current += 1;
+        zCounterRef.current += 1;
 
-      const slot = THALI_DROP_SLOTS[slotCounterRef.current % THALI_DROP_SLOTS.length];
-      slotCounterRef.current += 1;
-      instanceCounterRef.current += 1;
-      zCounterRef.current += 1;
+        const jitterX = ((instanceCounterRef.current * 7) % 5) - 2;
+        const jitterY = ((instanceCounterRef.current * 11) % 5) - 2;
 
-      const jitterX = ((instanceCounterRef.current * 7) % 5) - 2;
-      const jitterY = ((instanceCounterRef.current * 11) % 5) - 2;
-
-      return [
-        ...prev,
-        {
-          instanceId: `${ingredient.id}-${instanceCounterRef.current}`,
-          ingredientId: ingredient.id,
-          xPct: slot.xPct + jitterX,
-          yPct: slot.yPct + jitterY,
-          zIndex: zCounterRef.current,
-        },
-      ];
-    });
-  }, []);
+        return [
+          ...prev,
+          {
+            instanceId: `${ingredient.id}-${instanceCounterRef.current}`,
+            ingredientId: ingredient.id,
+            xPct: slot.xPct + jitterX,
+            yPct: slot.yPct + jitterY,
+            zIndex: zCounterRef.current,
+          },
+        ];
+      });
+    },
+    [activeCustomer, isBusyServing]
+  );
 
   const handleMoveItem = useCallback((instanceId: string, xPct: number, yPct: number) => {
     setPlacedItems((prev) =>
@@ -113,29 +125,55 @@ export const App: React.FC = () => {
     slotCounterRef.current = 0;
   }, []);
 
-  const handleSelectCustomer = useCallback((index: number) => {
-    setActiveCustomerIndex(index);
-    setServeFeedback(null);
-  }, []);
-
-  const handleNextCustomer = useCallback(() => {
-    setActiveCustomerIndex((prev) => (prev + 1) % customers.length);
-    setServeFeedback(null);
-  }, [customers.length]);
-
   const handleServe = useCallback(() => {
-    if (mealSummary.servings === 0) return;
-    if (mealSummary.cost > activeCustomer.budget) {
-      showTemporaryFeedback('OVER BUDGET!');
-      return;
-    }
-    showTemporaryFeedback('SERVED!');
+    if (!activeCustomer || isBusyServing || mealSummary.servings === 0) return;
+    if (mealSummary.cost > activeCustomer.budget) return;
+
+    const reaction = evaluateServing(mealSummary, activeCustomer);
+    setIsPantryOpen(false);
+    setReactionMessage(reaction.message);
+    setReactionMood(reaction.mood);
+    setReactionScore(reaction.score);
+    setReputation((prev) => Math.max(0, Math.min(100, prev + reaction.reputationDelta)));
+    setReputationDelta(reaction.reputationDelta);
+
+    // Clear the served thali immediately
     setPlacedItems([]);
     slotCounterRef.current = 0;
-    window.setTimeout(() => {
-      setActiveCustomerIndex((prev) => (prev + 1) % customers.length);
-    }, 650);
-  }, [activeCustomer.budget, customers.length, mealSummary.cost, mealSummary.servings, showTemporaryFeedback]);
+
+    // Step 1: After customer finishes thanking & showing emoji, fade them out
+    const leaveTimer = window.setTimeout(() => {
+      setIsActiveLeaving(true);
+    }, 1850);
+
+    // Step 2: Permanently remove the served customer from the queue (do NOT append to end)
+    const removeTimer = window.setTimeout(() => {
+      setQueue((prev) => prev.slice(1));
+      setServedCount((prev) => prev + 1);
+      setReactionMessage(null);
+      setReactionMood(null);
+      setReactionScore(null);
+      setIsActiveLeaving(false);
+      setReputationDelta(null);
+    }, 2400);
+
+    timersRef.current.push(leaveTimer, removeTimer);
+  }, [activeCustomer, isBusyServing, mealSummary]);
+
+  const handleRestartQueue = useCallback(() => {
+    timersRef.current.forEach((id) => window.clearTimeout(id));
+    timersRef.current = [];
+    setQueue(INITIAL_CUSTOMERS);
+    setServedCount(0);
+    setPlacedItems([]);
+    slotCounterRef.current = 0;
+    setReputation(100);
+    setReputationDelta(null);
+    setReactionMessage(null);
+    setReactionMood(null);
+    setReactionScore(null);
+    setIsActiveLeaving(false);
+  }, []);
 
   return (
     <main className="game-viewport">
@@ -149,35 +187,40 @@ export const App: React.FC = () => {
         {/* Layer 3: Upper title sign */}
         <TitleSign />
 
-        {/* Layer 4: Upper section — Customer Queue & Speech Bubble */}
+        {/* Layer 4: Upper section — Larger Speech Bubble closer to active customer + FIFO Queue */}
         <div className="upper-section">
-          <CustomerSpeechBubble
-            customer={activeCustomer}
-            customerNumber={activeCustomerIndex + 1}
-            totalCustomers={customers.length}
-            onNextCustomer={handleNextCustomer}
-          />
+          {activeCustomer && (
+            <CustomerSpeechBubble
+              customer={activeCustomer}
+              customerNumber={servedCount + 1}
+              totalCustomers={INITIAL_CUSTOMERS.length}
+              reactionMessage={reactionMessage}
+              reactionMood={reactionMood}
+              reactionScore={reactionScore}
+            />
+          )}
           <CustomerQueue
-            customers={customers}
-            activeIndex={activeCustomerIndex}
-            onSelectCustomer={handleSelectCustomer}
+            customers={queue}
+            activeReactionMood={reactionMood}
+            isActiveLeaving={isActiveLeaving}
+            onRestartQueue={handleRestartQueue}
           />
         </div>
 
         {/* Layer 5: Middle section — Wooden Serving Counter */}
         <section className="serving-counter" aria-label="Main serving table">
-          {/* Wooden counter lip & plank surface */}
           <div className="counter-top-surface">
             <div className="counter-plank-line counter-plank-line--1" />
             <div className="counter-plank-line counter-plank-line--2" />
             <div className="counter-edge-highlight" />
           </div>
 
-          {/* Left foreground potted plant matching reference */}
           <CounterForegroundPlant />
 
           {/* Left: Three dynamic horizontal nutritional meters */}
-          <NutritionMeters customer={activeCustomer} summary={mealSummary} />
+          {activeCustomer && (
+            <NutritionMeters customer={activeCustomer} summary={mealSummary} />
+          )}
 
           {/* Center: Empty circular Indian thali + separate food item layer */}
           <Thali
@@ -200,7 +243,6 @@ export const App: React.FC = () => {
               <span className="cabinet-handle cabinet-handle--r" />
             </div>
 
-            {/* Bottom Section Toggle Button */}
             <PantryToggleButton
               isOpen={isPantryOpen}
               itemCount={placedItems.length}
@@ -209,13 +251,15 @@ export const App: React.FC = () => {
           </div>
         </section>
 
-        {/* Layer 6: Right-side vertical indicators & ornate gold plaque (spans upper+counter) */}
+        {/* Layer 6: Right-side vertical indicators + Ornate Heart Reputation Bar */}
         <CustomerStats
           customer={activeCustomer}
           summary={mealSummary}
+          reputation={reputation}
+          reputationDelta={reputationDelta}
+          isBusyServing={isBusyServing}
           onServe={handleServe}
           onClearThali={handleClearThali}
-          serveFeedback={serveFeedback}
         />
 
         {/* Layer 7: Bottom sliding Pantry Drawer */}

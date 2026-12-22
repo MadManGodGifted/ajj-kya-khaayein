@@ -1,27 +1,34 @@
 import React from 'react';
 import type { Customer } from '../types/game';
+import type { ReactionMood } from './PixelEmoji';
 
 interface CustomerSpeechBubbleProps {
   customer: Customer;
   customerNumber: number;
   totalCustomers: number;
-  onNextCustomer: () => void;
+  reactionMessage?: string | null;
+  reactionMood?: ReactionMood | null;
+  reactionScore?: number | null;
 }
 
 /**
- * Compact pixel-art parchment speech bubble positioned on the left side
- * pointing toward the active customer.
+ * Larger parchment speech bubble positioned directly beside the active customer.
+ * Shows the customer's order initially, then switches to their thank-you/reaction message after serving.
  */
 export const CustomerSpeechBubble: React.FC<CustomerSpeechBubbleProps> = ({
   customer,
   customerNumber,
   totalCustomers,
-  onNextCustomer,
+  reactionMessage,
+  reactionMood,
+  reactionScore,
 }) => {
+  const isReaction = Boolean(reactionMessage);
+
   return (
     <aside
-      key={customer.id}
-      className="speech-bubble"
+      key={`${customer.id}-${isReaction ? 'react' : 'order'}`}
+      className={`speech-bubble ${isReaction ? `speech-bubble--react speech-bubble--${reactionMood ?? 'happy'}` : ''}`}
       aria-live="polite"
       aria-label={`Order from ${customer.name}`}
     >
@@ -32,31 +39,29 @@ export const CustomerSpeechBubble: React.FC<CustomerSpeechBubbleProps> = ({
         </span>
       </div>
 
-      <div className="speech-archetype">{customer.archetype}</div>
-
-      <p className="speech-text">“{customer.dialogue}”</p>
-
-      <div className="speech-footer">
-        <span className="speech-budget-chip">
-          <img
-            src="/assets/ui/icon-coin.png"
-            alt=""
-            className="speech-coin-icon"
-            draggable={false}
-          />
-          ₹{customer.budget}
-        </span>
-        <button
-          type="button"
-          className="speech-next-btn"
-          onClick={onNextCustomer}
-          title="Switch to next customer in queue"
-        >
-          Next ▸
-        </button>
+      <div className="speech-archetype">
+        {isReaction && typeof reactionScore === 'number'
+          ? `Order Score: ${reactionScore}/100`
+          : customer.archetype}
       </div>
 
-      {/* Pixel tail pointing right toward the active customer */}
+      <p className="speech-text">“{isReaction ? reactionMessage : customer.dialogue}”</p>
+
+      {!isReaction && (
+        <div className="speech-footer">
+          <span className="speech-budget-chip">
+            <img
+              src="/assets/ui/icon-coin.png"
+              alt=""
+              className="speech-coin-icon"
+              draggable={false}
+            />
+            Budget: ₹{customer.budget}
+          </span>
+        </div>
+      )}
+
+      {/* Pixel tail pointing right directly at the active customer */}
       <span className="speech-tail" aria-hidden="true" />
     </aside>
   );
