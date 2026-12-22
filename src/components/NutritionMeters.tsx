@@ -49,6 +49,16 @@ export const NutritionMeters: React.FC<NutritionMetersProps> = ({
       fillColor: '#e87e2e',
       highlightColor: '#ffba66',
     },
+    {
+      id: 'fat',
+      label: 'Fat',
+      frame: UI_ASSETS.barFat,
+      value: Math.round(summary.fat * 10) / 10,
+      max: Math.max(1, Math.round(customer.targets.fat.max)),
+      unit: 'g',
+      fillColor: '#d98f26',
+      highlightColor: '#ffcf6b',
+    },
   ];
 
   return (

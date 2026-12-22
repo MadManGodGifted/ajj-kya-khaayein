@@ -3,6 +3,12 @@ import { AmbientEffects } from './components/AmbientEffects';
 import { CustomerQueue } from './components/CustomerQueue';
 import { CustomerSpeechBubble } from './components/CustomerSpeechBubble';
 import { CustomerStats } from './components/CustomerStats';
+import {
+  DayBannerOverlay,
+  DaySummaryOverlay,
+  GameOverOverlay,
+  TutorialOverlay,
+} from './components/GameOverlays';
 import { NutritionMeters } from './components/NutritionMeters';
 import { PantryDrawer } from './components/PantryDrawer';
 import { PantryToggleButton } from './components/PantryToggleButton';
@@ -15,16 +21,29 @@ import {
   calculateMealSummary,
   evaluateServing,
   GAME_CONFIG,
+  generateCustomersForDay,
   INITIAL_CUSTOMERS,
   PANTRY_INGREDIENTS,
   THALI_DROP_SLOTS,
 } from './data/gameData';
 import type { Customer, Ingredient, PlacedFoodItem } from './types/game';
 
+type DayPhase = 'banner' | 'tutorial' | 'playing' | 'dayOver' | 'gameOver';
+
 export const App: React.FC = () => {
   const [hasStarted, setHasStarted] = useState(false);
+  const [day, setDay] = useState(1);
+  const [dayPhase, setDayPhase] = useState<DayPhase>('banner');
+  const [bannerFading, setBannerFading] = useState(false);
+  const [tutorialSeen, setTutorialSeen] = useState(false);
+
   const [queue, setQueue] = useState<Customer[]>(INITIAL_CUSTOMERS);
   const [servedCount, setServedCount] = useState(0);
+  const [totalCustomersServed, setTotalCustomersServed] = useState(0);
+  const [dayScores, setDayScores] = useState<number[]>([]);
+  const [dayMoneySaved, setDayMoneySaved] = useState(0);
+  const [totalMoneySaved, setTotalMoneySaved] = useState(0);
+
   const [placedItems, setPlacedItems] = useState<PlacedFoodItem[]>([]);
   const [isPantryOpen, setIsPantryOpen] = useState(false);
 
@@ -43,7 +62,8 @@ export const App: React.FC = () => {
   const zCounterRef = useRef(1);
   const timersRef = useRef<number[]>([]);
 
-  const isBusyServing = reactionMessage !== null || isActiveLeaving;
+  const isBusyServing =
+    reactionMessage !== null || isActiveLeaving || dayPhase !== 'playing';
   const activeCustomer = queue[0] ?? null;
 
   useEffect(() => {
@@ -51,6 +71,29 @@ export const App: React.FC = () => {
       timersRef.current.forEach((id) => window.clearTimeout(id));
     };
   }, []);
+
+  // Day banner intro -> fade out -> tutorial (Day 1 only) or playing
+  useEffect(() => {
+    if (!hasStarted || dayPhase !== 'banner') return undefined;
+    setBannerFading(false);
+
+    const fadeTimer = window.setTimeout(() => {
+      setBannerFading(true);
+    }, 1250);
+
+    const doneTimer = window.setTimeout(() => {
+      if (day === 1 && !tutorialSeen) {
+        setDayPhase('tutorial');
+      } else {
+        setDayPhase('playing');
+      }
+    }, 1750);
+
+    return () => {
+      window.clearTimeout(fadeTimer);
+      window.clearTimeout(doneTimer);
+    };
+  }, [day, dayPhase, hasStarted, tutorialSeen]);
 
   const ingredientsById = useMemo(
     () => new Map(PANTRY_INGREDIENTS.map((item) => [item.id, item])),
@@ -132,12 +175,20 @@ export const App: React.FC = () => {
     if (mealSummary.cost > activeCustomer.budget) return;
 
     const reaction = evaluateServing(mealSummary, activeCustomer);
+    const saved = Math.max(0, activeCustomer.budget - mealSummary.cost);
+    const nextReputation = Math.max(0, Math.min(100, reputation + reaction.reputationDelta));
+    const isLastCustomerOfDay = queue.length <= 1;
+
     setIsPantryOpen(false);
     setReactionMessage(reaction.message);
     setReactionMood(reaction.mood);
     setReactionScore(reaction.score);
-    setReputation((prev) => Math.max(0, Math.min(100, prev + reaction.reputationDelta)));
+    setReputation(nextReputation);
     setReputationDelta(reaction.reputationDelta);
+    setDayScores((prev) => [...prev, reaction.score]);
+    setDayMoneySaved((prev) => prev + saved);
+    setTotalMoneySaved((prev) => prev + saved);
+    setTotalCustomersServed((prev) => prev + 1);
 
     // Clear the served thali immediately
     setPlacedItems([]);
@@ -148,7 +199,7 @@ export const App: React.FC = () => {
       setIsActiveLeaving(true);
     }, 1850);
 
-    // Step 2: Permanently remove the served customer from the queue (do NOT append to end)
+    // Step 2: Remove served customer and check Day Over / Game Over
     const removeTimer = window.setTimeout(() => {
       setQueue((prev) => prev.slice(1));
       setServedCount((prev) => prev + 1);
@@ -157,16 +208,39 @@ export const App: React.FC = () => {
       setReactionScore(null);
       setIsActiveLeaving(false);
       setReputationDelta(null);
+
+      if (nextReputation <= 0) {
+        setDayPhase('gameOver');
+      } else if (isLastCustomerOfDay) {
+        setDayPhase('dayOver');
+      }
     }, 2400);
 
     timersRef.current.push(leaveTimer, removeTimer);
-  }, [activeCustomer, isBusyServing, mealSummary]);
+  }, [activeCustomer, isBusyServing, mealSummary, queue.length, reputation]);
+
+  const handleNextDay = useCallback(() => {
+    const nextDay = day + 1;
+    setDay(nextDay);
+    setQueue(generateCustomersForDay(nextDay));
+    setServedCount(0);
+    setDayScores([]);
+    setDayMoneySaved(0);
+    setPlacedItems([]);
+    slotCounterRef.current = 0;
+    setDayPhase('banner');
+  }, [day]);
 
   const handleRestartQueue = useCallback(() => {
     timersRef.current.forEach((id) => window.clearTimeout(id));
     timersRef.current = [];
+    setDay(1);
     setQueue(INITIAL_CUSTOMERS);
     setServedCount(0);
+    setTotalCustomersServed(0);
+    setDayScores([]);
+    setDayMoneySaved(0);
+    setTotalMoneySaved(0);
     setPlacedItems([]);
     slotCounterRef.current = 0;
     setReputation(100);
@@ -175,6 +249,7 @@ export const App: React.FC = () => {
     setReactionMood(null);
     setReactionScore(null);
     setIsActiveLeaving(false);
+    setDayPhase('banner');
   }, []);
 
   if (!hasStarted) {
@@ -283,6 +358,48 @@ export const App: React.FC = () => {
           onRemoveLastIngredient={handleRemoveLastIngredient}
           onClose={() => setIsPantryOpen(false)}
         />
+
+        {/* Day Badge HUD */}
+        <div className="day-hud-pill" aria-label={`Day ${day}`}>
+          DAY {day}
+        </div>
+
+        {/* Day Intro Banner */}
+        {dayPhase === 'banner' && (
+          <DayBannerOverlay day={day} fadingOut={bannerFading} />
+        )}
+
+        {/* Day 1 Skippable Tutorial */}
+        {dayPhase === 'tutorial' && (
+          <TutorialOverlay
+            onFinish={() => {
+              setTutorialSeen(true);
+              setDayPhase('playing');
+            }}
+          />
+        )}
+
+        {/* Day Over Summary */}
+        {dayPhase === 'dayOver' && (
+          <DaySummaryOverlay
+            day={day}
+            dayScores={dayScores}
+            dayMoneySaved={dayMoneySaved}
+            totalMoneySaved={totalMoneySaved}
+            reputation={reputation}
+            onNextDay={handleNextDay}
+          />
+        )}
+
+        {/* Game Over (Reputation 0%) */}
+        {dayPhase === 'gameOver' && (
+          <GameOverOverlay
+            day={day}
+            totalCustomersServed={totalCustomersServed}
+            totalMoneySaved={totalMoneySaved}
+            onRestart={handleRestartQueue}
+          />
+        )}
       </div>
     </main>
   );
