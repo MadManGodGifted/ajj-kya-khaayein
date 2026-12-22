@@ -8,6 +8,7 @@ import { PantryDrawer } from './components/PantryDrawer';
 import { PantryToggleButton } from './components/PantryToggleButton';
 import type { ReactionMood } from './components/PixelEmoji';
 import { CounterForegroundPlant, RestaurantBackground } from './components/RestaurantBackground';
+import { StartMenu } from './components/StartMenu';
 import { Thali } from './components/Thali';
 import { TitleSign } from './components/TitleSign';
 import {
@@ -21,6 +22,7 @@ import {
 import type { Customer, Ingredient, PlacedFoodItem } from './types/game';
 
 export const App: React.FC = () => {
+  const [hasStarted, setHasStarted] = useState(false);
   const [queue, setQueue] = useState<Customer[]>(INITIAL_CUSTOMERS);
   const [servedCount, setServedCount] = useState(0);
   const [placedItems, setPlacedItems] = useState<PlacedFoodItem[]>([]);
@@ -174,6 +176,10 @@ export const App: React.FC = () => {
     setReactionScore(null);
     setIsActiveLeaving(false);
   }, []);
+
+  if (!hasStarted) {
+    return <StartMenu onStart={() => setHasStarted(true)} />;
+  }
 
   return (
     <main className="game-viewport">
